@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, Animated, TouchableOpacity } from "react-native
 import GlassPanel from "./GlassPanel";
 import GradientButton from "./GradientButton";
 import Logo from "./Logo";
+import TermsModal from "./TermsModal";
 import { centeredContent } from "../responsive";
 import { colors } from "../theme";
 
@@ -23,6 +24,7 @@ export default function CopyrightGate({ onEnter }) {
   // rather than remembered, so there's no stored "proof of age" to manage
   // or for a different person using the same device/browser to inherit.
   const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const [showTerms, setShowTerms] = useState(false);
 
   const year = new Date().getFullYear();
 
@@ -49,7 +51,12 @@ export default function CopyrightGate({ onEnter }) {
           <View style={[styles.checkbox, ageConfirmed && styles.checkboxChecked]}>
             {ageConfirmed ? <Text style={styles.checkmark}>✓</Text> : null}
           </View>
-          <Text style={styles.checkboxLabel}>I confirm I am 18 years of age or older</Text>
+          <Text style={styles.checkboxLabel}>
+            I confirm I am 18 years of age or older and agree to the{" "}
+            <Text style={styles.termsLink} onPress={() => setShowTerms(true)}>
+              Terms of Service
+            </Text>
+          </Text>
         </TouchableOpacity>
 
         <View style={styles.enterButtonWrap}>
@@ -58,6 +65,7 @@ export default function CopyrightGate({ onEnter }) {
           </GradientButton>
         </View>
       </Animated.View>
+      <TermsModal visible={showTerms} onClose={() => setShowTerms(false)} />
     </View>
   );
 }
@@ -92,5 +100,6 @@ const styles = StyleSheet.create({
   checkboxChecked: { backgroundColor: colors.sunAmber, borderColor: colors.sunGold },
   checkmark: { color: "#2a1a0a", fontSize: 14, fontWeight: "900" },
   checkboxLabel: { color: colors.textSecondary, fontSize: 13, flex: 1 },
+  termsLink: { color: colors.sunGold, fontWeight: "700", textDecorationLine: "underline" },
   enterButtonWrap: { width: "100%", paddingHorizontal: 40 },
 });

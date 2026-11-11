@@ -17,6 +17,7 @@ import GradientButton from "../components/GradientButton";
 import Logo from "../components/Logo";
 import InstallPrompt from "../components/InstallPrompt";
 import RulesModal from "../components/RulesModal";
+import TermsModal from "../components/TermsModal";
 import { centeredContent } from "../responsive";
 import { colors } from "../theme";
 
@@ -31,6 +32,7 @@ export default function HomeScreen({ onEnterRoom }) {
   const [error, setError] = useState("");
   const [showServerField, setShowServerField] = useState(false);
   const [showRules, setShowRules] = useState(false);
+  const [showTerms, setShowTerms] = useState(false);
 
   const fadeIn = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -221,6 +223,10 @@ export default function HomeScreen({ onEnterRoom }) {
           Buy-ins and the pot are tracked in-app as numbers only — no real money moves through this app.
           Settle up with each other however you normally would.
         </Text>
+        <TouchableOpacity onPress={() => setShowTerms(true)} activeOpacity={0.7} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} style={styles.termsLinkWrap}>
+          <Text style={styles.termsLink}>Terms of Service</Text>
+        </TouchableOpacity>
+        <TermsModal visible={showTerms} onClose={() => setShowTerms(false)} />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -261,6 +267,8 @@ const styles = StyleSheet.create({
   label: { color: colors.textPrimary, marginTop: 12, marginBottom: 4, fontWeight: "600" },
   hint: { color: colors.textMuted, fontSize: 12, marginBottom: 4 },
   advancedLink: { color: colors.textMuted, fontSize: 12, marginTop: 8, textDecorationLine: "underline" },
+  termsLinkWrap: { alignSelf: "center", marginTop: 10 },
+  termsLink: { color: colors.textSecondary, fontSize: 12, textDecorationLine: "underline" },
   rulesLink: { color: colors.sunGold, fontSize: 13, fontWeight: "700", marginTop: 10, textDecorationLine: "underline" },
   input: {
     backgroundColor: "rgba(253,246,232,0.94)",
