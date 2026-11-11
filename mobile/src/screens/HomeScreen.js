@@ -85,7 +85,7 @@ export default function HomeScreen({ onEnterRoom }) {
       const initialRoomState = new Promise((resolve) => socket.once("room-state", resolve));
       const res = await emitWithAck(socket, "create-room", { playerName, packAmount });
       persist({ serverUrl, playerName });
-      onEnterRoom({ socket, code: res.code, playerName, serverUrl, initialRoomState: await initialRoomState });
+      onEnterRoom({ socket, code: res.code, playerName, seatToken: res.seatToken, serverUrl, initialRoomState: await initialRoomState });
     } catch (e) {
       setError(e.message || "Could not create room. Check the server address.");
     } finally {
@@ -104,7 +104,7 @@ export default function HomeScreen({ onEnterRoom }) {
       const initialRoomState = new Promise((resolve) => socket.once("room-state", resolve));
       const res = await emitWithAck(socket, "join-room", { code: joinCode.trim(), playerName });
       persist({ serverUrl, playerName });
-      onEnterRoom({ socket, code: res.code, playerName, serverUrl, initialRoomState: await initialRoomState });
+      onEnterRoom({ socket, code: res.code, playerName, seatToken: res.seatToken, serverUrl, initialRoomState: await initialRoomState });
     } catch (e) {
       const message = e.message || "Could not join room. Check the code and server address.";
       setError(message);
@@ -178,6 +178,7 @@ export default function HomeScreen({ onEnterRoom }) {
           style={styles.input}
           value={playerName}
           onChangeText={setPlayerName}
+          maxLength={20}
           placeholder="e.g. Rosario"
           placeholderTextColor="#9c8f78"
         />

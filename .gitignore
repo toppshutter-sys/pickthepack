@@ -5,4 +5,7 @@ dist/
 web-build/
 server/public/
 *.log
+.env
+.env.*
+!.env.example
 .DS_Store

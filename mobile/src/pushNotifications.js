@@ -62,6 +62,15 @@ export async function subscribeToPush(socket, code) {
   const { publicKey } = await res.json();
 
   const registration = await navigator.serviceWorker.ready;
+  // A subscription left over from before the server's keys were rotated
+  // makes subscribe() with the new key throw — drop it and start fresh.
+  const existing = await registration.pushManager.getSubscription();
+  if (existing) {
+    const existingKey = existing.options && existing.options.applicationServerKey;
+    const newKey = urlBase64ToUint8Array(publicKey);
+    const same = existingKey && new Uint8Array(existingKey).every((b, i) => b === newKey[i]) && new Uint8Array(existingKey).length === newKey.length;
+    if (!same) await existing.unsubscribe().catch(() => {});
+  }
   const subscription = await registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: urlBase64ToUint8Array(publicKey),

@@ -4,21 +4,27 @@ const webpush = require("web-push");
 
 /**
  * VAPID keys authenticate this server to browser push services (Google's,
- * Mozilla's, etc.) — they identify WHO is sending pushes, not WHAT'S in
- * them, and the public half is handed to every subscribing browser as a
- * matter of course anyway. Generated once (`web-push generate-vapid-keys`)
- * and committed here, consistent with this app's existing no-secrets
- * posture (see the money-note atop rooms.js) rather than requiring a
- * Render env var nobody would remember to set. Override via env vars if
- * you want your own.
+ * Mozilla's, Apple's, etc.). The public half is handed to every subscribing
+ * browser; the PRIVATE half must stay secret, so both are read only from
+ * environment variables — never committed. Set them in Render's dashboard
+ * (Environment tab) for production, or in server/.env (git-ignored) for
+ * local runs via `npm run start:local`. Generate a fresh pair with
+ * `npx web-push generate-vapid-keys`.
+ *
+ * If they're missing, push notifications are simply switched off (the rest
+ * of the game works normally) and a warning is logged at startup.
  */
-const VAPID_PUBLIC_KEY =
-  process.env.VAPID_PUBLIC_KEY ||
-  "BK2I78cVcg9FzraQUlCqeFScVQy08ck1ZZ7NVxMyEmdmPNIhkR1w1triXy7k5avsya3sfQoPd3lbAAQbflk0y5U";
-const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || "g1KKuwukMtgPC6PyehcuXmE7-NVnrlWhjPh8DmxaU0o";
-const VAPID_SUBJECT = process.env.VAPID_SUBJECT || "mailto:pickthepack@example.com";
+const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || "";
+const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || "";
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT || "mailto:visionnaireent@gmail.com";
 
-webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+const PUSH_ENABLED = Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
+
+if (PUSH_ENABLED) {
+  webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+} else {
+  console.warn("[push] VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY not set — push notifications are disabled.");
+}
 
 /**
  * Sends one push notification, swallowing the failure modes that just mean
@@ -30,8 +36,8 @@ webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
  * re-subscribes.
  */
 function sendPush(subscription, payload) {
-  if (!subscription) return Promise.resolve();
+  if (!PUSH_ENABLED || !subscription) return Promise.resolve();
   return webpush.sendNotification(subscription, JSON.stringify(payload)).catch(() => {});
 }
 
-module.exports = { VAPID_PUBLIC_KEY, sendPush };
+module.exports = { VAPID_PUBLIC_KEY, PUSH_ENABLED, sendPush };

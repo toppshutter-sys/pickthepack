@@ -7,13 +7,70 @@ const express = require("express");
 const cors = require("cors");
 const { Server } = require("socket.io");
 const { RoomManager } = require("./rooms");
-const { VAPID_PUBLIC_KEY, sendPush } = require("./push");
+const { VAPID_PUBLIC_KEY, PUSH_ENABLED, sendPush } = require("./push");
+const sec = require("./security");
 
 const PORT = process.env.PORT || 4000;
 
+// Sites allowed to talk to this server from a browser. Override with a
+// comma-separated ALLOWED_ORIGINS env var (e.g. if you add a custom domain).
+const ALLOWED_ORIGINS = (
+  process.env.ALLOWED_ORIGINS ||
+  "https://pick-the-pack-server.onrender.com,https://pickthepack.onrender.com,http://localhost:4000,http://localhost:8081,http://localhost:19006"
+)
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+/** Requests with no Origin header (the native app, curl, health checks) aren't browser cross-site requests. */
+function originAllowed(origin) {
+  return !origin || ALLOWED_ORIGINS.includes(origin);
+}
+
 const app = express();
-app.use(cors());
-app.use(express.json());
+app.disable("x-powered-by");
+
+// Security headers on every response.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  // react-native-web writes its styles into a <style> tag at runtime.
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "media-src 'self' data: blob:",
+  // The game's socket server (the app's configured server address) plus
+  // any other allowed origin, over both https and wss.
+  `connect-src 'self' ${ALLOWED_ORIGINS.flatMap((o) => [o, o.replace(/^http/, "ws")]).join(" ")}`,
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+app.use((req, res, next) => {
+  res.setHeader("Content-Security-Policy", CSP);
+  res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  // no-referrer: invite links carry the room code (?code=...), which
+  // shouldn't leak to any other site.
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  next();
+});
+
+app.use(
+  cors({
+    origin(origin, cb) {
+      cb(null, originAllowed(origin));
+    },
+  })
+);
+app.use(express.json({ limit: "16kb" }));
 
 app.get("/health", (req, res) => {
   res.json({ ok: true, service: "pick-the-pack-server" });
@@ -24,6 +81,7 @@ app.get("/health", (req, res) => {
 // plain unauthenticated GET is fine. Fetched once, client-side, before a
 // player's first subscribe attempt.
 app.get("/push/public-key", (req, res) => {
+  if (!PUSH_ENABLED) return res.status(503).json({ error: "Push notifications aren't configured on this server." });
   res.json({ publicKey: VAPID_PUBLIC_KEY });
 });
 
@@ -38,23 +96,114 @@ app.get("/push/public-key", (req, res) => {
 // return the app shell.
 const webBuildDir = path.join(__dirname, "..", "public");
 if (fs.existsSync(webBuildDir)) {
-  app.use(express.static(webBuildDir));
+  app.use(express.static(webBuildDir, { dotfiles: "deny" }));
 }
+
+// Anything else is a 404. Requests that look like someone probing for
+// secrets or admin panels are logged so they show up in Render's logs.
+const PROBE_RE = /(^|\/)\.(env|git|svn|ht|aws|ssh)|wp-admin|wp-login|phpmyadmin|\.php$|\/admin|\/config|\/backup|\.sql$/i;
+app.use((req, res) => {
+  if (PROBE_RE.test(req.path)) {
+    sec.logSecurity("probe", { ip: req.headers["cf-connecting-ip"] || req.ip, method: req.method, path: req.path.slice(0, 200) });
+  }
+  res.status(404).type("text/plain").send("Not found");
+});
 
 const server = http.createServer(app);
 const io = new Server(server, {
-  cors: { origin: "*" }, // fine for a private game among friends running locally / on a LAN
+  cors: {
+    origin(origin, cb) {
+      cb(null, originAllowed(origin));
+    },
+  },
+  // The cors option above only covers HTTP long-polling; WebSocket
+  // connections skip CORS entirely, so the Origin is checked here too.
+  allowRequest(req, cb) {
+    const origin = req.headers.origin;
+    if (originAllowed(origin)) return cb(null, true);
+    sec.logSecurity("origin-rejected", { ip: req.headers["cf-connecting-ip"] || req.socket.remoteAddress, origin: String(origin).slice(0, 200) });
+    cb("Origin not allowed", false);
+  },
+  // Largest single message accepted. A push subscription (the biggest
+  // legitimate payload) is well under 1 KB; socket.io's default is 1 MB.
+  maxHttpBufferSize: 16 * 1024,
 });
 
 const rooms = new RoomManager();
 
-function safeHandler(socket, fn) {
+const eventLimiter = new sec.WindowLimiter(sec.LIMITS.eventsPerSocket);
+const createLimiter = new sec.WindowLimiter(sec.LIMITS.createsPerIp);
+const joinLimiter = new sec.WindowLimiter(sec.LIMITS.joinsPerIp);
+const connectionsByIp = new Map();
+
+// Housekeeping once a minute: forget expired rate-limit windows, and delete
+// rooms everyone has been disconnected from for a long time (otherwise
+// abandoned rooms would pile up in memory forever).
+setInterval(() => {
+  eventLimiter.sweep();
+  createLimiter.sweep();
+  joinLimiter.sweep();
+  const removed = rooms.sweepAbandoned(sec.LIMITS.abandonedRoomMs);
+  if (removed > 0) console.log(`Removed ${removed} abandoned room(s); ${rooms.rooms.size} active.`);
+}, 60_000).unref();
+
+// Caps simultaneous connections per IP before any event handler runs.
+io.use((socket, next) => {
+  const ip = sec.clientIp(socket);
+  const count = (connectionsByIp.get(ip) || 0) + 1;
+  if (count > sec.LIMITS.connectionsPerIp) {
+    sec.logSecurity("too-many-connections", { ip, count });
+    return next(new Error("Too many connections from your network — try again shortly"));
+  }
+  connectionsByIp.set(ip, count);
+  socket.data.ip = ip;
+  socket.data.rejections = 0;
+  socket.once("disconnect", () => {
+    const n = (connectionsByIp.get(ip) || 1) - 1;
+    if (n <= 0) connectionsByIp.delete(ip);
+    else connectionsByIp.set(ip, n);
+  });
+  next();
+});
+
+/** Errors rooms.js/gameEngine.js throw on purpose are plain Errors with player-facing messages. */
+function isExpectedError(err) {
+  return err && err.constructor === Error;
+}
+
+/**
+ * Wraps every socket event: rate-limits it, normalizes the payload and ack,
+ * and turns thrown errors into an { ok: false, error } reply. Unexpected
+ * errors (bugs, malformed input that slipped through) are logged with
+ * their stack server-side and the client only gets a generic message.
+ */
+function safeHandler(socket, fn, eventName = "event") {
   return (payload, ack) => {
+    const reply = typeof ack === "function" ? ack : null;
+    const fail = (message) => {
+      if (reply) reply({ ok: false, error: message });
+      else socket.emit("game-error", { error: message });
+    };
+
+    if (!eventLimiter.hit(socket.id)) {
+      socket.data.rejections += 1;
+      if (socket.data.rejections === 1 || socket.data.rejections % 10 === 0) {
+        sec.logSecurity("rate-limited", { ip: socket.data.ip, action: eventName, rejections: socket.data.rejections });
+      }
+      if (socket.data.rejections >= sec.LIMITS.rejectionsBeforeDisconnect) {
+        sec.logSecurity("disconnected-for-flooding", { ip: socket.data.ip });
+        socket.disconnect(true);
+        return;
+      }
+      return fail("Slow down a little — too many actions too quickly");
+    }
+
     try {
-      fn(payload, ack);
+      fn(sec.asPayload(payload), reply || (() => {}));
     } catch (err) {
-      if (typeof ack === "function") ack({ ok: false, error: err.message });
-      else socket.emit("game-error", { error: err.message });
+      if (isExpectedError(err)) return fail(err.message);
+      console.error(`[error] ${eventName} from ${socket.data.ip}:`, err);
+      fail("Something went wrong — please try again");
     }
   };
 }
@@ -82,49 +231,77 @@ io.on("connection", (socket) => {
   socket.on(
     "create-room",
     safeHandler(socket, ({ playerName, packAmount }, ack) => {
-      if (!playerName || !playerName.trim()) throw new Error("Enter your name first");
+      const name = sec.cleanName(playerName);
       if (packAmount !== 5 && packAmount !== 10) throw new Error("Pack must be 5 or 10");
+      if (!createLimiter.hit(socket.data.ip)) {
+        sec.logSecurity("create-room-limit", { ip: socket.data.ip });
+        throw new Error("You've opened a lot of rooms recently — try again in a few minutes");
+      }
+      if (rooms.rooms.size >= sec.LIMITS.maxRooms) {
+        sec.logSecurity("server-room-cap", { ip: socket.data.ip, rooms: rooms.rooms.size });
+        throw new Error("The server is full right now — try again shortly");
+      }
 
-      const room = rooms.createRoom({ hostSocketId: socket.id, hostName: playerName.trim(), packAmount });
+      const room = rooms.createRoom({ hostSocketId: socket.id, hostName: name, packAmount });
       socket.join(room.code);
-      ack({ ok: true, code: room.code });
+      ack({ ok: true, code: room.code, seatToken: rooms.seatTokenFor(room, socket.id) });
       rooms.broadcastState(room, io);
-    })
+    }, "create-room")
   );
 
   socket.on(
     "join-room",
     safeHandler(socket, ({ code, playerName }, ack) => {
-      if (!playerName || !playerName.trim()) throw new Error("Enter your name first");
-      const room = rooms.joinRoom({ code: (code || "").toUpperCase(), socketId: socket.id, playerName: playerName.trim() });
+      const name = sec.cleanName(playerName);
+      if (!joinLimiter.hit(socket.data.ip)) {
+        sec.logSecurity("join-limit", { ip: socket.data.ip });
+        throw new Error("Too many attempts — wait a few minutes and try again");
+      }
+      const room = rooms.joinRoom({ code: sec.cleanCode(code), socketId: socket.id, playerName: name });
       socket.join(room.code);
-      ack({ ok: true, code: room.code });
+      ack({ ok: true, code: room.code, seatToken: rooms.seatTokenFor(room, socket.id) });
       rooms.broadcastState(room, io);
-    })
+    }, "join-room")
   );
 
   // Fired by the client when its socket reconnects mid-session (see
-  // App.js) — reclaims the existing seat by name rather than joining
-  // fresh, so a dropped connection doesn't strand the player on a frozen
-  // screen or create a duplicate entry.
+  // App.js) — reclaims the existing seat. Requires the secret seat token
+  // that only the seat's own player received (see rooms.js makeSeatToken).
   socket.on(
     "rejoin-room",
-    safeHandler(socket, ({ code, playerName }, ack) => {
-      const room = rooms.rejoinRoom({ code: (code || "").toUpperCase(), socketId: socket.id, playerName });
+    safeHandler(socket, ({ code, playerName, seatToken }, ack) => {
+      if (!joinLimiter.hit(socket.data.ip)) {
+        sec.logSecurity("join-limit", { ip: socket.data.ip });
+        throw new Error("Too many attempts — wait a few minutes and try again");
+      }
+      const cleanCode = sec.cleanCode(code);
+      let room;
+      try {
+        room = rooms.rejoinRoom({
+          code: cleanCode,
+          socketId: socket.id,
+          playerName: typeof playerName === "string" ? playerName : "",
+          seatToken: sec.cleanSeatToken(seatToken),
+        });
+      } catch (err) {
+        if (/No matching seat/.test(err.message)) sec.logSecurity("rejoin-rejected", { ip: socket.data.ip, code: cleanCode });
+        throw err;
+      }
       socket.join(room.code);
-      ack && ack({ ok: true });
+      ack({ ok: true });
       rooms.broadcastState(room, io);
-    })
+    }, "rejoin-room")
   );
 
   socket.on(
     "leave-room",
     safeHandler(socket, ({ code }, ack) => {
-      const room = rooms.leaveRoom(code, socket.id);
-      socket.leave(code);
+      const roomCode = sec.cleanCode(code);
+      const room = rooms.leaveRoom(roomCode, socket.id);
+      socket.leave(roomCode);
       ack({ ok: true });
       if (room) rooms.broadcastState(room, io);
-    })
+    }, "leave-room")
   );
 
   // Deals the very first hand from the lobby, before anyone's won
@@ -134,7 +311,12 @@ io.on("connection", (socket) => {
   // deciding for the whole table.
   socket.on(
     "start-round",
-    safeHandler(socket, ({ code }, ack) => {
+    safeHandler(socket, ({ code: rawCode }, ack) => {
+      const code = sec.cleanCode(rawCode);
+      // Only someone seated at this table may deal it.
+      const seated = rooms.rooms.get(code);
+      if (!seated) throw new Error("Room not found");
+      if (!seated.players.some((p) => p.id === socket.id)) throw new Error("You're not seated in this room");
       // Checked here, not inside startRound itself — anyone whose net can
       // no longer cover this table's ante is removed BEFORE a new hand is
       // dealt, so nobody's ever charged into a negative balance. Their
@@ -150,7 +332,7 @@ io.on("connection", (socket) => {
         // deal, but the room itself is still real. Reflect its new state
         // rather than surfacing a "need at least 2 players" error nobody
         // asked for.
-        ack && ack({ ok: true });
+        ack({ ok: true });
         rooms.broadcastState(roomAfterBoot, io);
         return;
       }
@@ -158,10 +340,10 @@ io.on("connection", (socket) => {
       // state) — let startRound throw its own "Room not found" below,
       // same as it always has, instead of silently acking ok:true.
       const room = rooms.startRound(code, socket.id);
-      ack && ack({ ok: true });
+      ack({ ok: true });
       rooms.broadcastState(room, io);
       notifyTurnIfChanged(room);
-    })
+    }, "start-round")
   );
 
   // A dealer's-card (J/6) win pauses the round for everyone to confirm
@@ -169,11 +351,11 @@ io.on("connection", (socket) => {
   socket.on(
     "recast-bet",
     safeHandler(socket, ({ code }, ack) => {
-      const room = rooms.recastBet(code, socket.id);
-      ack && ack({ ok: true });
+      const room = rooms.recastBet(sec.cleanCode(code), socket.id);
+      ack({ ok: true });
       rooms.broadcastState(room, io);
       notifyTurnIfChanged(room);
-    })
+    }, "recast-bet")
   );
 
   // Once a round ends, every player individually confirms they want to
@@ -184,14 +366,14 @@ io.on("connection", (socket) => {
   socket.on(
     "ready-for-next-round",
     safeHandler(socket, ({ code }, ack) => {
-      const { room, booted } = rooms.readyForNextRound(code, socket.id);
+      const { room, booted } = rooms.readyForNextRound(sec.cleanCode(code), socket.id);
       for (const b of booted) {
         io.to(b.socketId).emit("booted", { reason: "Your balance can't cover this room's ante anymore." });
       }
-      ack && ack({ ok: true });
+      ack({ ok: true });
       rooms.broadcastState(room, io);
       notifyTurnIfChanged(room);
-    })
+    }, "ready-for-next-round")
   );
 
   // Player tapped one of their own cards, asserting it matches the target.
@@ -202,22 +384,22 @@ io.on("connection", (socket) => {
   socket.on(
     "tap-card",
     safeHandler(socket, ({ code, cardId, targetCardId }, ack) => {
-      const room = rooms.tapCard(code, socket.id, cardId, targetCardId);
-      ack && ack({ ok: true });
+      const room = rooms.tapCard(sec.cleanCode(code), socket.id, sec.cleanCardId(cardId), sec.cleanOptionalCardId(targetCardId));
+      ack({ ok: true });
       rooms.broadcastState(room, io);
       notifyTurnIfChanged(room);
-    })
+    }, "tap-card")
   );
 
   // Player tapped the deck, asserting they have no matching card.
   socket.on(
     "tap-deck",
     safeHandler(socket, ({ code }, ack) => {
-      const room = rooms.tapDeck(code, socket.id);
-      ack && ack({ ok: true });
+      const room = rooms.tapDeck(sec.cleanCode(code), socket.id);
+      ack({ ok: true });
       rooms.broadcastState(room, io);
       notifyTurnIfChanged(room);
-    })
+    }, "tap-deck")
   );
 
   // After a knock leaves 2+ cards in the knocker's hand, they choose one of
@@ -226,11 +408,11 @@ io.on("connection", (socket) => {
   socket.on(
     "place-target",
     safeHandler(socket, ({ code, cardId }, ack) => {
-      const room = rooms.placeTarget(code, socket.id, cardId);
-      ack && ack({ ok: true });
+      const room = rooms.placeTarget(sec.cleanCode(code), socket.id, sec.cleanCardId(cardId));
+      ack({ ok: true });
       rooms.broadcastState(room, io);
       notifyTurnIfChanged(room);
-    })
+    }, "place-target")
   );
 
   // Any seated player may force-resolve whoever's currently blocking
@@ -239,39 +421,50 @@ io.on("connection", (socket) => {
   socket.on(
     "skip-stuck-player",
     safeHandler(socket, ({ code, targetIndex }, ack) => {
-      const { room, booted } = rooms.skipStuckPlayer(code, socket.id, targetIndex);
+      const { room, booted } = rooms.skipStuckPlayer(sec.cleanCode(code), socket.id, sec.cleanSeatIndex(targetIndex));
       for (const b of booted) {
         io.to(b.socketId).emit("booted", { reason: "Your balance can't cover this room's ante anymore." });
       }
-      ack && ack({ ok: true });
+      ack({ ok: true });
       rooms.broadcastState(room, io);
       notifyTurnIfChanged(room);
-    })
+    }, "skip-stuck-player")
   );
 
   // Registers/clears this player's web-push subscription for "it's your
   // turn" notifications — opt-in, toggled client-side (see GameScreen's
-  // sound-toggle-style control).
+  // sound-toggle-style control). The subscription is validated and rebuilt
+  // (see cleanPushSubscription) so it can only ever point at a real
+  // browser push service.
   socket.on(
     "register-push-subscription",
     safeHandler(socket, ({ code, subscription }, ack) => {
+      if (!PUSH_ENABLED) throw new Error("Push notifications aren't configured on this server");
+      let clean;
+      try {
+        clean = sec.cleanPushSubscription(subscription);
+      } catch (err) {
+        sec.logSecurity("push-subscription-rejected", { ip: socket.data.ip });
+        throw err;
+      }
       // Not broadcast — pushSubscription is never part of toPlayerState's
       // player payload (deliberately an explicit allowlist, not a spread),
       // so nothing client-visible actually changes here.
-      rooms.registerPushSubscription(code, socket.id, subscription);
-      ack && ack({ ok: true });
-    })
+      rooms.registerPushSubscription(sec.cleanCode(code), socket.id, clean);
+      ack({ ok: true });
+    }, "register-push-subscription")
   );
 
   socket.on(
     "unregister-push-subscription",
     safeHandler(socket, ({ code }, ack) => {
-      rooms.unregisterPushSubscription(code, socket.id);
-      ack && ack({ ok: true });
-    })
+      rooms.unregisterPushSubscription(sec.cleanCode(code), socket.id);
+      ack({ ok: true });
+    }, "unregister-push-subscription")
   );
 
   socket.on("disconnect", () => {
+    eventLimiter.hits.delete(socket.id);
     const { room, booted } = rooms.markDisconnected(socket.id);
     for (const b of booted) {
       io.to(b.socketId).emit("booted", { reason: "Your balance can't cover this room's ante anymore." });
@@ -282,4 +475,8 @@ io.on("connection", (socket) => {
 
 server.listen(PORT, () => {
   console.log(`Pick the Pack server listening on port ${PORT}`);
+  console.log(`Allowed origins: ${ALLOWED_ORIGINS.join(", ")} | push notifications: ${PUSH_ENABLED ? "on" : "OFF"}`);
 });
+
+// Log anything that would otherwise crash the process silently.
+process.on("unhandledRejection", (err) => console.error("[error] unhandled rejection:", err));

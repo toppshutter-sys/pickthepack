@@ -6,13 +6,13 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
+    "start:local": "node --env-file=.env src/index.js",
     "test": "node --test src/*.test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
-    "express": "^4.19.2",
-    "nanoid": "^3.3.7",
-    "socket.io": "^4.7.5",
+    "express": "^4.22.3",
+    "socket.io": "^4.8.3",
     "web-push": "^3.6.7"
   },
   "engines": {

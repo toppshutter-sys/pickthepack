@@ -81,7 +81,7 @@ export default function App() {
   // notice is meant to be seen every time someone connects, not just once
   // ever.
   const [entered, setEntered] = useState(false);
-  const [session, setSession] = useState(null); // { socket, code, playerName, serverUrl }
+  const [session, setSession] = useState(null); // { socket, code, playerName, seatToken, serverUrl }
   const [roomState, setRoomState] = useState(null);
 
   // expo-audio never configures the native audio session on its own — left
@@ -98,7 +98,7 @@ export default function App() {
 
   useEffect(() => {
     if (!session) return;
-    const { socket, code, playerName } = session;
+    const { socket, code, playerName, seatToken } = session;
 
     function onRoomState(state) {
       setRoomState(state);
@@ -130,7 +130,7 @@ export default function App() {
     // stop receiving this room's updates, frozen on whatever screen we
     // were last on.
     function onConnect() {
-      emitWithAck(socket, "rejoin-room", { code, playerName }).catch((e) => {
+      emitWithAck(socket, "rejoin-room", { code, playerName, seatToken }).catch((e) => {
         console.warn("Could not reclaim seat after reconnect:", e.message);
       });
     }
@@ -150,8 +150,8 @@ export default function App() {
     };
   }, [session]);
 
-  function handleEnterRoom({ socket, code, playerName, serverUrl, initialRoomState }) {
-    setSession({ socket, code, playerName, serverUrl });
+  function handleEnterRoom({ socket, code, playerName, seatToken, serverUrl, initialRoomState }) {
+    setSession({ socket, code, playerName, seatToken, serverUrl });
     if (initialRoomState) setRoomState(initialRoomState);
   }
 

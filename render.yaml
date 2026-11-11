@@ -16,3 +16,17 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "20"
+      - key: NODE_ENV
+        value: production
+      # Secrets: set these in the Render dashboard (Environment tab), never in
+      # this file. Generate with `npx web-push generate-vapid-keys`.
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        value: mailto:visionnaireent@gmail.com
+      # Optional: comma-separated list overriding the built-in default
+      # (both onrender.com URLs + localhost). Set it if you add a custom domain.
+      # - key: ALLOWED_ORIGINS
+      #   value: https://pick-the-pack-server.onrender.com

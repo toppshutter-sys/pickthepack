@@ -103,3 +103,33 @@ tier, or any billing. Anyone with the URL can still create unlimited rooms for f
 That gating is a separate, later step (see `claude/hosted-subscription-scope.md` in the project for
 the fuller plan) — deliberately kept separate so "playable from anywhere" doesn't have to wait on
 "how do we charge for it" being settled first.
+
+
+## Security settings (added November 2026)
+
+**Environment variables** (Render → your service → Environment):
+
+| Variable | Required | What it is |
+|---|---|---|
+| `VAPID_PUBLIC_KEY` | for notifications | Web-push public key |
+| `VAPID_PRIVATE_KEY` | for notifications | Web-push private key — secret, never commit it |
+| `VAPID_SUBJECT` | no | Contact for push services, defaults to `mailto:visionnaireent@gmail.com` |
+| `ALLOWED_ORIGINS` | no | Comma-separated sites allowed to use the server. Defaults to both onrender.com URLs plus localhost. Set this if you add a custom domain. |
+
+Generate a key pair with `npx web-push generate-vapid-keys`. Without the two
+keys the game still works; only turn notifications are switched off. For
+local runs, put them in `server/.env` (git-ignored, see `server/.env.example`)
+and use `npm run start:local`.
+
+**What the server enforces:** secret per-seat tokens for reconnecting, input
+validation on every socket event, rate limits (per connection and per IP),
+a 500-room cap, cleanup of abandoned rooms after 30 minutes, an origin
+allowlist on both HTTP and WebSocket connections, and security headers
+(CSP, HSTS, nosniff, frame-blocking, no-referrer). Limits live in
+`server/src/security.js` (`LIMITS`).
+
+**Monitoring:** every security event is logged as one line starting with
+`[security]` (rate limits, rejected reconnects, rejected origins, rejected
+push subscriptions, probes for files like `/.env`), and unexpected errors
+start with `[error]`. Search for those in Render's Logs tab. For alerts, point
+a free uptime monitor (e.g. UptimeRobot) at `/health`.

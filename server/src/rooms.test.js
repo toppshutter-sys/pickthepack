@@ -567,7 +567,7 @@ test("joinRoom: a genuinely different name is unaffected by the uniqueness check
 test("rejoinRoom: reclaims a disconnected player's seat under a new socket id", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
   rooms.markDisconnected("s0");
-  const after = rooms.rejoinRoom({ code: room.code, socketId: "s0-new", playerName: "Ann" });
+  const after = rooms.rejoinRoom({ code: room.code, socketId: "s0-new", playerName: "Ann", seatToken: room.players[0].seatToken });
   const ann = after.players.find((p) => p.name === "Ann");
   assert.equal(ann.id, "s0-new");
   assert.equal(ann.connected, true);
@@ -577,13 +577,13 @@ test("rejoinRoom: reclaims a disconnected player's seat under a new socket id", 
 test("rejoinRoom: matching is case-insensitive", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
   rooms.markDisconnected("s0");
-  const after = rooms.rejoinRoom({ code: room.code, socketId: "s0-new", playerName: "ann" });
+  const after = rooms.rejoinRoom({ code: room.code, socketId: "s0-new", playerName: "ann", seatToken: room.players[0].seatToken });
   assert.equal(after.players.find((p) => p.name === "Ann").connected, true);
 });
 
 test("rejoinRoom: a socket for a still-connected player can also refresh its id (idempotent)", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
-  const after = rooms.rejoinRoom({ code: room.code, socketId: "s0-refreshed", playerName: "Ann" });
+  const after = rooms.rejoinRoom({ code: room.code, socketId: "s0-refreshed", playerName: "Ann", seatToken: room.players[0].seatToken });
   assert.equal(after.players.find((p) => p.name === "Ann").id, "s0-refreshed");
 });
 
@@ -610,7 +610,7 @@ test("rejoinRoom: works mid-round too — a reconnect shouldn't be blocked the w
     r = rooms.startRound(room.code);
   } while (r.status !== "round-active");
   rooms.markDisconnected("s1");
-  const after = rooms.rejoinRoom({ code: room.code, socketId: "s1-new", playerName: "Bo" });
+  const after = rooms.rejoinRoom({ code: room.code, socketId: "s1-new", playerName: "Bo", seatToken: room.players[1].seatToken });
   assert.equal(after.players.find((p) => p.name === "Bo").connected, true);
 });
 
@@ -1132,4 +1132,30 @@ test("toPlayerState: exposes skipAvailableAt derived from waitingSince", () => {
   forceRoundActive(rooms, room);
   const state = rooms.toPlayerState(room, "s0");
   assert.equal(state.round.skipAvailableAt, room.waitingSince + STUCK_GRACE_MS);
+});
+
+test("rejoinRoom: rejects a correct name with no seat token (seat-takeover protection)", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo"]);
+  assert.throws(
+    () => rooms.rejoinRoom({ code: room.code, socketId: "attacker", playerName: "Ann" }),
+    /No matching seat/
+  );
+  assert.equal(room.players[0].id, "s0", "seat still belongs to the real player");
+});
+
+test("rejoinRoom: rejects a correct name with someone else's token", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo"]);
+  assert.throws(
+    () => rooms.rejoinRoom({ code: room.code, socketId: "s1-new", playerName: "Ann", seatToken: room.players[1].seatToken }),
+    /No matching seat/
+  );
+});
+
+test("seat tokens are unique per seat and never included in room-state broadcasts", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  const tokens = room.players.map((p) => p.seatToken);
+  assert.equal(new Set(tokens).size, 3);
+  assert.ok(tokens.every((t) => typeof t === "string" && t.length >= 20));
+  const json = JSON.stringify(rooms.toPlayerState(room, "s0"));
+  for (const t of tokens) assert.ok(!json.includes(t), "token leaked into room-state");
 });

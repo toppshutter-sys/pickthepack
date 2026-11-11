@@ -11,7 +11,27 @@
  * up outside the app.
  */
 
+const crypto = require("crypto");
 const engine = require("./gameEngine");
+
+/**
+ * A per-seat secret, handed only to the player who took the seat (in the
+ * create-room / join-room ack) and never broadcast — toPlayerState builds
+ * its player payload from an explicit allowlist that excludes it. Required
+ * to reclaim a seat after a reconnect, so knowing someone's name and the
+ * room code (both visible to everyone at the table) isn't enough to take
+ * over their seat and see their cards.
+ */
+function makeSeatToken() {
+  return crypto.randomBytes(18).toString("base64url");
+}
+
+function tokensMatch(expected, given) {
+  if (typeof expected !== "string" || typeof given !== "string") return false;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(given);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 // Minimum time between deck flips, enforced globally per room (not just per
 // player) — so cards can't be rapid-fired through, and everyone gets a
@@ -49,7 +69,7 @@ function makeRoomCode() {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I ambiguity
   let code = "";
   for (let i = 0; i < 5; i++) {
-    code += alphabet[Math.floor(Math.random() * alphabet.length)];
+    code += alphabet[crypto.randomInt(alphabet.length)];
   }
   return code;
 }
@@ -77,7 +97,7 @@ class RoomManager {
       code,
       packAmount, // 5 or 10
       players: [
-        { id: hostSocketId, name: hostName, connected: true, totalContributed: 0, totalWon: 0 },
+        { id: hostSocketId, name: hostName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0 },
       ],
       potAmount: 0,
       dealerIndex: 0,
@@ -131,7 +151,7 @@ class RoomManager {
     if (room.players.some((p) => p.name.toLowerCase() === playerName.toLowerCase())) {
       throw new Error(`"${playerName}" is already in this room — enter a different name`);
     }
-    room.players.push({ id: socketId, name: playerName, connected: true, totalContributed: 0, totalWon: 0 });
+    room.players.push({ id: socketId, name: playerName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0 });
     return room;
   }
 
@@ -307,14 +327,41 @@ class RoomManager {
    * system — safe because joinRoom enforces unique names per room for the
    * room's entire lifetime, connected or not.
    */
-  rejoinRoom({ code, socketId, playerName }) {
+  rejoinRoom({ code, socketId, playerName, seatToken }) {
     const room = this.rooms.get(code);
     if (!room) throw new Error("Room not found");
-    const player = room.players.find((p) => p.name.toLowerCase() === (playerName || "").toLowerCase());
-    if (!player) throw new Error("No matching seat found in this room");
+    const player = room.players.find((p) => p.name.toLowerCase() === String(playerName || "").toLowerCase());
+    // Same message whether the name or the token was wrong, so a failed
+    // attempt doesn't confirm which names are seated here.
+    if (!player || !tokensMatch(player.seatToken, seatToken)) throw new Error("No matching seat found in this room");
     player.id = socketId;
     player.connected = true;
+    player.disconnectedAt = null;
     return room;
+  }
+
+  /** The secret seat token for the player on this socket — returned only to that player. */
+  seatTokenFor(room, socketId) {
+    const player = room.players.find((p) => p.id === socketId);
+    return player ? player.seatToken : null;
+  }
+
+  /**
+   * Deletes rooms where every player has been disconnected for at least
+   * `maxAgeMs` — nobody can come back to them in any meaningful way, and
+   * without this they'd sit in memory until the server restarts. Returns
+   * how many were removed.
+   */
+  sweepAbandoned(maxAgeMs, now = Date.now()) {
+    let removed = 0;
+    for (const [code, room] of this.rooms) {
+      const allGone = room.players.every((p) => !p.connected && p.disconnectedAt && now - p.disconnectedAt >= maxAgeMs);
+      if (allGone) {
+        this.rooms.delete(code);
+        removed += 1;
+      }
+    }
+    return removed;
   }
 
   findRoomBySocket(socketId) {
@@ -328,7 +375,10 @@ class RoomManager {
     const room = this.findRoomBySocket(socketId);
     if (!room) return { room: null, booted: [] };
     const player = room.players.find((p) => p.id === socketId);
-    if (player) player.connected = false;
+    if (player) {
+      player.connected = false;
+      player.disconnectedAt = Date.now();
+    }
     // If everyone else had already recast/readied-up and this was the
     // last holdout, their disconnecting shouldn't leave the table stuck
     // waiting forever — one or the other is ever actually relevant at a

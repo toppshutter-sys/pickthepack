@@ -1,5 +1,7 @@
 "use strict";
 
+const crypto = require("crypto");
+
 /**
  * Pick the Pack — core game engine (v4).
  *
@@ -57,7 +59,18 @@ function createDeck() {
   return deck;
 }
 
-function shuffle(deck, rng = Math.random) {
+/**
+ * Default randomness for every shuffle/draw: Node's cryptographically
+ * secure generator rather than Math.random, whose output can in principle
+ * be predicted from enough observed values (and here, real money is
+ * settled on the outcome). Tests still pass their own seeded rng.
+ */
+function secureRandom() {
+  // 48 random bits -> a float in [0, 1), same contract as Math.random.
+  return crypto.randomBytes(6).readUIntBE(0, 6) / 2 ** 48;
+}
+
+function shuffle(deck, rng = secureRandom) {
   const arr = deck.slice();
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -198,7 +211,7 @@ function findMandatoryKnock(hand, faceUpRank) {
   return active.find((c) => c.rank === faceUpRank) || null;
 }
 
-function drawWithReshuffle(deck, tablePile, count, rng = Math.random) {
+function drawWithReshuffle(deck, tablePile, count, rng = secureRandom) {
   let d = deck.slice();
   let pile = tablePile.slice();
   const drawn = [];
@@ -357,7 +370,7 @@ function _resolveAutoMatchChain(state, playerIdx, rng) {
   return current;
 }
 
-function attemptKnock(state, playerIdx, cardId, expectedTargetId, rng = Math.random) {
+function attemptKnock(state, playerIdx, cardId, expectedTargetId, rng = secureRandom) {
   if (state.winnerIndex !== null && state.winnerIndex !== undefined) {
     throw new Error("This round is already over");
   }
@@ -440,7 +453,7 @@ function placeTarget(state, playerIdx, cardId) {
   };
 }
 
-function flipFromDeck(state, playerIdx, rng = Math.random) {
+function flipFromDeck(state, playerIdx, rng = secureRandom) {
   if (state.winnerIndex !== null && state.winnerIndex !== undefined) {
     throw new Error("This round is already over");
   }
@@ -494,7 +507,7 @@ function flipFromDeck(state, playerIdx, rng = Math.random) {
  * free-for-all, never auto-knocks) — the check below is shared regardless,
  * since it's a no-op when there's nothing pending.
  */
-function playMatchingTurn(state, rng = Math.random) {
+function playMatchingTurn(state, rng = secureRandom) {
   if (state.winnerIndex !== null && state.winnerIndex !== undefined) {
     return state;
   }
@@ -516,7 +529,7 @@ function playMatchingTurn(state, rng = Math.random) {
 // ---------------------------------------------------------------------
 
 /** Shuffles a fresh deck and deals hands — the ONE deal for a round-cycle. */
-function dealHands(numPlayers, rng = Math.random) {
+function dealHands(numPlayers, rng = secureRandom) {
   const shuffled = shuffle(createDeck(), rng);
   return deal(shuffled, numPlayers);
 }
@@ -590,7 +603,7 @@ function resolveOpeningTarget({ hands, deck, dealerIndex }) {
  * dealHands/resolveOpeningTarget separately instead, since it needs to
  * hold the state open across that cycle's socket round-trips.
  */
-function dealAndStartRound({ numPlayers, dealerIndex, rng = Math.random }) {
+function dealAndStartRound({ numPlayers, dealerIndex, rng = secureRandom }) {
   const { hands, deck } = dealHands(numPlayers, rng);
   return resolveOpeningTarget({ hands, deck, dealerIndex });
 }
