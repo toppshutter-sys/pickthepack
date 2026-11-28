@@ -16,6 +16,7 @@ import { useSoundEnabled } from "../useSoundEnabled";
 import { isPushSupported, getExistingSubscription, subscribeToPush, unsubscribeFromPush } from "../pushNotifications";
 import { centeredContent, useScale } from "../responsive";
 import { confirmAsync, notify } from "../confirm";
+import { showToast } from "../toast";
 import { shareInvite } from "../inviteLink";
 import { colors, gradients, radius } from "../theme";
 
@@ -479,7 +480,10 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
 
   async function setPaymentHandle(handle) {
     const ok = await act("set-payment-handle", { handle });
-    if (ok) savePaymentHandle(handle);
+    if (ok) {
+      savePaymentHandle(handle);
+      showToast("Penny Pinch handle saved", { type: "success" });
+    }
     return ok;
   }
 
@@ -506,6 +510,13 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
       return true;
     } catch (e) {
       setError(e.message);
+      // Every real-time action (a tap, a skip, dealing, marking a payment)
+      // funnels through here, so one toast call covers all of them — the
+      // inline error text above stays too, for whoever already has it in
+      // view, but a rejected action easy to miss otherwise (the game
+      // screen is busy) now also gets a harder-to-miss, self-dismissing
+      // notice.
+      showToast(e.message, { type: "error" });
       return false;
     } finally {
       setBusy(false);

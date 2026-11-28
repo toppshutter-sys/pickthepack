@@ -4,6 +4,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { setAudioModeAsync } from "expo-audio";
 import CopyrightGate from "./src/components/CopyrightGate";
+import ToastHost from "./src/components/ToastHost";
 import HomeScreen from "./src/screens/HomeScreen";
 import LobbyScreen from "./src/screens/LobbyScreen";
 import GameScreen from "./src/screens/GameScreen";
@@ -179,6 +180,9 @@ export default function App() {
           <StatusBar barStyle="light-content" />
           {content}
         </SafeAreaView>
+        {/* Floating above everything, regardless of which screen is active
+            or how far it's scrolled — see ToastHost's own doc comment. */}
+        <ToastHost />
       </LinearGradient>
     </SafeAreaProvider>
   );
