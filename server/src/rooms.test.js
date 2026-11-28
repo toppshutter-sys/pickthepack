@@ -1159,3 +1159,71 @@ test("seat tokens are unique per seat and never included in room-state broadcast
   const json = JSON.stringify(rooms.toPlayerState(room, "s0"));
   for (const t of tokens) assert.ok(!json.includes(t), "token leaked into room-state");
 });
+
+// ------------------------------------------------------------ settle-up
+
+test("settlement: an instant win lists each non-winner owing their ante to the winner(s)", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  const r = forceRoundOver(rooms, room);
+  const winners = r.round.winnerIndices.map((i) => r.players[i].name);
+  const losers = r.players.map((p) => p.name).filter((n) => !winners.includes(n));
+  assert.equal(r.settlement.length, losers.length * winners.length);
+  for (const e of r.settlement) {
+    assert.ok(losers.includes(e.from));
+    assert.ok(winners.includes(e.to));
+    assert.equal(e.amount, Math.round((5 / winners.length) * 100) / 100);
+    assert.equal(e.paid, false);
+    assert.equal(e.received, false);
+  }
+});
+
+test("settlement: a dealer's-card win is listed, and survives the recast until a fresh hand deals", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  const r = forceAwaitingRecast(rooms, room);
+  const dealer = r.players[r.dealerIndex].name;
+  assert.equal(r.settlement.length, 2);
+  for (const e of r.settlement) {
+    assert.equal(e.to, dealer);
+    assert.equal(e.amount, 5);
+  }
+  // Fresh deal from scratch wipes it.
+  room.status = "lobby";
+  const fresh = rooms.startRound(room.code);
+  if (fresh.status === "round-active") assert.equal(fresh.settlement.length, 0);
+});
+
+test("settlement: only the payer can mark paid, only the payee can confirm received", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo"]);
+  const r = forceRoundOver(rooms, room);
+  const entry = r.settlement[0];
+  const idOf = (name) => r.players.find((p) => p.name === name).id;
+
+  assert.throws(() => rooms.markSettlement(room.code, idOf(entry.to), 0, "paid"), /Only the player who owes/);
+  assert.throws(() => rooms.markSettlement(room.code, idOf(entry.from), 0, "received"), /Only the player being paid/);
+
+  rooms.markSettlement(room.code, idOf(entry.from), 0, "paid");
+  assert.equal(r.settlement[0].paid, true);
+  rooms.markSettlement(room.code, idOf(entry.to), 0, "received");
+  assert.equal(r.settlement[0].received, true);
+  assert.throws(() => rooms.markSettlement(room.code, idOf(entry.from), 0, "paid"), /already confirmed/);
+  assert.throws(() => rooms.markSettlement(room.code, idOf(entry.from), 7, "paid"), /isn't on the list/);
+});
+
+test("settlement: never blocks anteing up — the next hand deals with nobody squared up", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo"]);
+  forceRoundOver(rooms, room);
+  rooms.readyForNextRound(room.code, "s0");
+  const { room: after } = rooms.readyForNextRound(room.code, "s1");
+  assert.notEqual(after.status, "lobby");
+  // A new hand dealt — the old checklist is gone (a new one may exist only if this deal itself resolved instantly).
+  assert.ok(after.settlement.every((e) => e.paid === false && e.received === false));
+});
+
+test("setPaymentHandle: shown to the table via toPlayerState", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo"]);
+  rooms.setPaymentHandle(room.code, "s0", "758-555-0101");
+  const state = rooms.toPlayerState(room, "s1");
+  assert.equal(state.players[0].paymentHandle, "758-555-0101");
+  assert.equal(state.players[1].paymentHandle, "");
+  assert.ok(Array.isArray(state.settlement));
+});

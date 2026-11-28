@@ -97,7 +97,7 @@ class RoomManager {
       code,
       packAmount, // 5 or 10
       players: [
-        { id: hostSocketId, name: hostName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0 },
+        { id: hostSocketId, name: hostName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0, potShare: 0, paymentHandle: "" },
       ],
       potAmount: 0,
       dealerIndex: 0,
@@ -106,6 +106,11 @@ class RoomManager {
       log: [],
       history: [], // { winners: string[], potAmount, packAmount, method, at } — one entry per resolved round, newest pushed last; see HISTORY_LIMIT
       lastKnock: null, // { playerIdx, card } — the most recent knock this round, for the client's knock indicator
+      // Who owes whom from the hand currently being settled — see
+      // _recordSettlement. A display-only checklist: nothing here ever
+      // gates the game (anteing up still works whether or not anyone has
+      // paid), and no money moves through the app.
+      settlement: [],
       lastFlipAt: 0, // timestamp of the most recent successful deck flip — see FLIP_COOLDOWN_MS
       lastTargetAt: 0, // timestamp the current target card first appeared — see KNOCK_COOLDOWN_MS
       // Set only when the CURRENT target card came from a manual flip (tap
@@ -151,7 +156,7 @@ class RoomManager {
     if (room.players.some((p) => p.name.toLowerCase() === playerName.toLowerCase())) {
       throw new Error(`"${playerName}" is already in this room — enter a different name`);
     }
-    room.players.push({ id: socketId, name: playerName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0 });
+    room.players.push({ id: socketId, name: playerName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0, potShare: 0, paymentHandle: "" });
     return room;
   }
 
@@ -428,6 +433,7 @@ class RoomManager {
 
     room.lastKnock = null;
     room.flipPriorityIdx = null;
+    this._resetSettlement(room);
     const { hands, deck } = engine.dealHands(room.players.length);
     this._collectAnte(room);
     this._resolveTarget(room, hands, deck);
@@ -487,6 +493,7 @@ class RoomManager {
     room.nextRoundReady = new Set();
     room.lastKnock = null;
     room.flipPriorityIdx = null;
+    this._resetSettlement(room);
     const { hands, deck } = engine.dealHands(room.players.length);
     this._collectAnte(room);
     this._resolveTarget(room, hands, deck);
@@ -525,10 +532,92 @@ class RoomManager {
     this._resolveTarget(room, hands, deck);
   }
 
+  /** Clears the settle-up checklist and per-pot shares — called right before every fresh deal. */
+  _resetSettlement(room) {
+    room.settlement = [];
+    for (const p of room.players) p.potShare = 0;
+  }
+
+  /**
+   * Adds one entry per "who owes whom" for the pot that was just won:
+   * everyone who put money into it but didn't win it owes their share to
+   * the winner (split evenly across winners on a tied instant win).
+   * Appended rather than replaced, so a dealer's-card win earlier in the
+   * same hand is still on the list when the hand finally ends; cleared
+   * only when a fresh hand deals (see _resetSettlement).
+   *
+   * Entries reference players by name (unique within a room), not seat
+   * index, so a player joining between hands can't shift who an entry
+   * points at. Purely a shared checklist — see markSettlement.
+   */
+  _recordSettlement(room, winnerIndices) {
+    const winners = winnerIndices.map((i) => room.players[i]).filter(Boolean);
+    if (winners.length === 0) return;
+    const winnerSet = new Set(winners);
+    for (const p of room.players) {
+      if (winnerSet.has(p) || !(p.potShare > 0)) continue;
+      const amount = Math.round((p.potShare / winners.length) * 100) / 100;
+      for (const w of winners) {
+        room.settlement.push({ from: p.name, to: w.name, amount, paid: false, received: false });
+      }
+    }
+    for (const p of room.players) p.potShare = 0;
+  }
+
+  /**
+   * Sets (or clears, with "") the Penny Pinch handle shown to whoever owes
+   * this player — a phone number or username the player typed themselves.
+   * The app never contacts Penny Pinch or checks the handle; it's shown so
+   * others know where to send money in the Penny Pinch app.
+   */
+  setPaymentHandle(code, socketId, handle) {
+    const room = this.rooms.get(code);
+    if (!room) throw new Error("Room not found");
+    const player = room.players.find((p) => p.id === socketId);
+    if (!player) throw new Error("You're not seated in this room");
+    player.paymentHandle = handle;
+    return room;
+  }
+
+  /**
+   * Ticks one settle-up entry: the player who owes can mark it "paid" (I
+   * sent it), and the player who's owed can mark it "received" (got it),
+   * each toggling their own side only. Self-reported and never checked —
+   * the app can't see Penny Pinch — and deliberately never gates anything:
+   * anteing up for the next hand works the same whether or not this list
+   * is complete. Players decide among themselves when to move on.
+   */
+  markSettlement(code, socketId, index, kind) {
+    const room = this.rooms.get(code);
+    if (!room) throw new Error("Room not found");
+    if (room.status !== "round-over" && room.status !== "awaiting-recast") {
+      throw new Error("Nothing to square up right now");
+    }
+    const player = room.players.find((p) => p.id === socketId);
+    if (!player) throw new Error("You're not seated in this room");
+    const entry = room.settlement[index];
+    if (!entry) throw new Error("That payment isn't on the list anymore");
+    if (kind === "paid") {
+      if (entry.from !== player.name) throw new Error("Only the player who owes this can mark it paid");
+      if (entry.received) throw new Error(`${entry.to} already confirmed they got it`);
+      entry.paid = !entry.paid;
+    } else if (kind === "received") {
+      if (entry.to !== player.name) throw new Error("Only the player being paid can confirm it");
+      entry.received = !entry.received;
+      if (entry.received) entry.paid = true;
+    } else {
+      throw new Error("Unknown settle-up action");
+    }
+    return room;
+  }
+
   /** Ante collection, skipping anyone currently disconnected. */
   _collectAnte(room) {
     const activePlayers = room.players.filter((p) => p.connected);
-    for (const p of activePlayers) p.totalContributed += room.packAmount;
+    for (const p of activePlayers) {
+      p.totalContributed += room.packAmount;
+      p.potShare = (p.potShare || 0) + room.packAmount;
+    }
     room.potAmount += room.packAmount * activePlayers.length;
   }
 
@@ -545,6 +634,7 @@ class RoomManager {
       const wonAmount = room.potAmount;
       room.players[room.dealerIndex].totalWon += wonAmount;
       room.round.wonAmount = wonAmount; // stashed for client display before the pot resets below
+      this._recordSettlement(room, [room.dealerIndex]);
       this.addLog(
         room,
         `${dealerName} deals a ${result.faceUpCard.rank} of ${result.faceUpCard.suit} — dealer wins the $${wonAmount} pot! Recast your bet to continue.`
@@ -569,6 +659,7 @@ class RoomManager {
         this.addLog(room, `${winnerNames[0]} wins the $${potAmount} pot instantly with ${categoryLabel}!`);
       }
       this._addHistoryEntry(room, { winners: winnerNames, potAmount, method: categoryLabel });
+      this._recordSettlement(room, winners);
       room.dealerIndex = winners[0]; // winner deals next
       room.potAmount = 0;
       return;
@@ -623,6 +714,7 @@ class RoomManager {
       const winnerName = room.players[after.winnerIndex].name;
       this.addLog(room, `${winnerName} knocked in their last card and wins the $${potAmount} pot!`);
       this._addHistoryEntry(room, { winners: [winnerName], potAmount, method: "Matched their whole hand" });
+      this._recordSettlement(room, [after.winnerIndex]);
       room.dealerIndex = after.winnerIndex;
       room.potAmount = 0;
     } else if (after.action && after.action.type === "knock-awaiting-placement") {
@@ -837,6 +929,7 @@ class RoomManager {
         connected: p.connected,
         totalContributed: p.totalContributed,
         totalWon: p.totalWon,
+        paymentHandle: p.paymentHandle || "",
       })),
       potAmount: room.potAmount,
       dealerIndex: room.dealerIndex,
@@ -891,6 +984,7 @@ class RoomManager {
       // Already capped at HISTORY_LIMIT as entries are added — no need to
       // slice again here. Oldest-first; the client reverses for display.
       history: room.history,
+      settlement: room.settlement || [],
     };
   }
 

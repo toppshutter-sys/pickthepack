@@ -431,6 +431,34 @@ io.on("connection", (socket) => {
     }, "skip-stuck-player")
   );
 
+  // A player's own Penny Pinch handle (phone or username), shown to
+  // whoever owes them on the settle-up checklist. "" clears it.
+  socket.on(
+    "set-payment-handle",
+    safeHandler(socket, ({ code, handle }, ack) => {
+      const room = rooms.setPaymentHandle(sec.cleanCode(code), socket.id, sec.cleanPaymentHandle(handle));
+      ack({ ok: true });
+      rooms.broadcastState(room, io);
+    }, "set-payment-handle")
+  );
+
+  // Ticks one entry on the settle-up checklist — "paid" by the player who
+  // owes it, "received" by the player being paid. Self-reported, and it
+  // never blocks anteing up: see markSettlement in rooms.js.
+  socket.on(
+    "mark-settlement",
+    safeHandler(socket, ({ code, index, kind }, ack) => {
+      const room = rooms.markSettlement(
+        sec.cleanCode(code),
+        socket.id,
+        sec.cleanSettlementIndex(index),
+        sec.cleanSettlementKind(kind)
+      );
+      ack({ ok: true });
+      rooms.broadcastState(room, io);
+    }, "mark-settlement")
+  );
+
   // Registers/clears this player's web-push subscription for "it's your
   // turn" notifications — opt-in, toggled client-side (see GameScreen's
   // sound-toggle-style control). The subscription is validated and rebuilt

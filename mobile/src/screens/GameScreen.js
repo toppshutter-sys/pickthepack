@@ -9,6 +9,8 @@ import GlassPanel from "../components/GlassPanel";
 import InviteButton from "../components/InviteButton";
 import RoundHistoryPanel from "../components/RoundHistoryPanel";
 import ActivityLogPanel from "../components/ActivityLogPanel";
+import SettleUpPanel from "../components/SettleUpPanel";
+import { loadPaymentHandle, savePaymentHandle } from "../paymentHandle";
 import { emitWithAck } from "../socket";
 import { useSoundEnabled } from "../useSoundEnabled";
 import { isPushSupported, getExistingSubscription, subscribeToPush, unsubscribeFromPush } from "../pushNotifications";
@@ -228,6 +230,22 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
 
   const { round, players, you, potAmount, packAmount } = roomState;
   const scale = useScale();
+
+  // Re-sends this device's remembered Penny Pinch handle when entering a
+  // room, so it's already on the settle-up list for anyone who ends up
+  // owing this player — without them having to retype it every night.
+  const handleSyncedRef = useRef(false);
+  useEffect(() => {
+    if (handleSyncedRef.current) return;
+    handleSyncedRef.current = true;
+    loadPaymentHandle().then((saved) => {
+      const current = players[you] && players[you].paymentHandle;
+      if (saved && !current) {
+        emitWithAck(socket, "set-payment-handle", { code, handle: saved }).catch(() => {});
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Per-round win/loss for one player, computed fresh from whatever just
   // resolved the round — the latest history entry for an instant or
@@ -459,6 +477,27 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomState.status]);
 
+  async function setPaymentHandle(handle) {
+    const ok = await act("set-payment-handle", { handle });
+    if (ok) savePaymentHandle(handle);
+    return ok;
+  }
+
+  function markSettlement(index, kind) {
+    return act("mark-settlement", { index, kind });
+  }
+
+  const settleUpPanel = (
+    <SettleUpPanel
+      players={players}
+      you={you}
+      settlement={roomState.settlement}
+      busy={busy}
+      onSetHandle={setPaymentHandle}
+      onMark={markSettlement}
+    />
+  );
+
   async function act(event, payload) {
     setError("");
     setBusy(true);
@@ -596,6 +635,8 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
           </Text>
         </LinearGradient>
 
+        {settleUpPanel}
+
         <View style={styles.playerList}>
           {players.map((p, i) => (
             <GlassPanel key={i} style={styles.recastRow}>
@@ -720,6 +761,8 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
           table — so the decision to continue, invite more players, or
           leave is immediate, and it's the ONE place those controls live
           once the round ends (not duplicated up in topLinksRow too). */}
+      {(isInstantWin || isRoundOver) && settleUpPanel}
+
       {(isInstantWin || isRoundOver) && (
         <View style={styles.winnerActionsRow}>
           <GradientButton variant="secondary" onPress={handleLeave} disabled={busy} style={styles.winnerActionButton}>

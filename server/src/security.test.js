@@ -120,3 +120,13 @@ test("secure randomness: shuffles are valid permutations and room codes stay in 
     assert.doesNotThrow(() => sec.cleanCode(r.code));
   }
 });
+
+test("cleanPaymentHandle: accepts phones/usernames, rejects junk", () => {
+  assert.equal(sec.cleanPaymentHandle("  +1 (758) 555-0101 "), "+1 (758) 555-0101");
+  assert.equal(sec.cleanPaymentHandle("rosario.s"), "rosario.s");
+  assert.equal(sec.cleanPaymentHandle(""), "");
+  assert.equal(sec.cleanPaymentHandle(undefined), "");
+  assert.throws(() => sec.cleanPaymentHandle("<script>"), /Use only/);
+  assert.throws(() => sec.cleanPaymentHandle("x".repeat(41)), /under 40/);
+  assert.throws(() => sec.cleanPaymentHandle(42), /phone number or username/);
+});

@@ -53,8 +53,10 @@ export default function TermsModal({ visible, onClose }) {
               <Section title="4. No money moves through the app">
                 We do not accept, hold, process, transfer or guarantee any payment between players,
                 and we take no share of any pot. If you and your friends choose to settle up with
-                each other, you do that entirely outside the app, using whatever method you
-                normally would, and at your own risk. We are not a party to any arrangement between
+                each other, you do that entirely outside the app (for example in the Penny Pinch
+                app), at your own risk. The "Square up" checklist between hands is only a shared
+                note players tick themselves: we don't check it, it doesn't confirm that anyone
+                paid, and the game never waits on it. We are not a party to any arrangement between
                 players and are not responsible for whether anyone pays.
               </Section>
               <Section title="5. Your responsibility for local law">
@@ -69,12 +71,14 @@ export default function TermsModal({ visible, onClose }) {
                 rooms that break these rules.
               </Section>
               <Section title="7. Information we handle">
-                We don't ask for accounts, emails or payment details. To run a game, the server
+                We don't ask for accounts, emails, card or bank details. To run a game, the server
                 keeps your display name, room code and game state in memory while the room is
                 active; this isn't saved after the server restarts. If you turn on turn
                 notifications, your browser's push address is stored with your seat so we can
-                alert you, and is dropped when you turn notifications off or the room ends. Your
-                device may store small preferences (like sound on/off and the name you last played under)
+                alert you, and is dropped when you turn notifications off or the room ends. If you
+                add a Penny Pinch phone number or username, it's shown to the other players at your
+                table and kept in memory with your seat until the room ends. Your
+                device may store small preferences (like sound on/off, the name you last played under and your Penny Pinch handle)
                 locally. We don't use analytics, ad trackers or session recording.
               </Section>
               <Section title="8. Intellectual property">
