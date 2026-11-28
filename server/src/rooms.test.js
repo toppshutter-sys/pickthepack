@@ -1227,3 +1227,48 @@ test("setPaymentHandle: shown to the table via toPlayerState", () => {
   assert.equal(state.players[1].paymentHandle, "");
   assert.ok(Array.isArray(state.settlement));
 });
+
+test("takeNewSettlementNotices: one notice per loser with the winner's handle, never repeated", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  for (const [i, h] of ["ann-pp", "bo-pp", "cy-pp"].entries()) rooms.setPaymentHandle(room.code, `s${i}`, h);
+  const r = forceRoundOver(rooms, room);
+  const winners = r.round.winnerIndices.map((i) => r.players[i].name);
+  const notices = rooms.takeNewSettlementNotices(room);
+  assert.equal(notices.length, 3 - winners.length);
+  for (const n of notices) {
+    assert.ok(!winners.includes(r.players[n.playerIdx].name), "winners aren't notified");
+    assert.equal(n.debts.length, winners.length, "split pot → one notice listing every winner");
+    for (const d of n.debts) assert.equal(d.handle, r.players.find((p) => p.name === d.to).paymentHandle);
+  }
+  assert.deepEqual(rooms.takeNewSettlementNotices(room), [], "already notified");
+});
+
+test("takeNewSettlementNotices: a dealer's-card win notifies at the pause; the reset clears the mark", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo"]);
+  forceAwaitingRecast(rooms, room);
+  const notices = rooms.takeNewSettlementNotices(room);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].debts[0].handle, "", "winner hasn't added a handle");
+  assert.equal(room.settlementNotified, room.settlement.length);
+  rooms._resetSettlement(room);
+  assert.equal(room.settlementNotified, 0);
+});
+
+test("pendingNoticesForPayee: re-notifies only unpaid debtors of that winner, only between hands", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  const r = forceAwaitingRecast(rooms, room);
+  const dealer = r.players[r.dealerIndex];
+  rooms.setPaymentHandle(room.code, dealer.id, "dealer-pp");
+  let pending = rooms.pendingNoticesForPayee(room, dealer.name);
+  assert.equal(pending.length, 2);
+  assert.ok(pending.every((n) => n.debts[0].handle === "dealer-pp"));
+
+  const first = r.settlement[0];
+  rooms.markSettlement(room.code, dealer.id, 0, "received");
+  pending = rooms.pendingNoticesForPayee(room, dealer.name);
+  assert.equal(pending.length, 1);
+  assert.notEqual(r.players[pending[0].playerIdx].name, first.from);
+
+  room.status = "round-active";
+  assert.deepEqual(rooms.pendingNoticesForPayee(room, dealer.name), []);
+});

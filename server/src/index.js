@@ -227,6 +227,42 @@ function notifyTurnIfChanged(room) {
   });
 }
 
+function money(n) {
+  return `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+}
+
+/**
+ * Push-notifies one losing player who to pay and where: the amount, the
+ * winner, and the winner's Penny Pinch handle. Only reaches players who
+ * turned on notifications. Wording stays scorekeeper-neutral ("square
+ * up", never "payout") — same as the in-app checklist.
+ */
+function sendSettlementNotice(room, { playerIdx, debts }) {
+  const player = room.players[playerIdx];
+  if (!player || !player.pushSubscription) return;
+  const total = Math.round(debts.reduce((sum, d) => sum + d.amount, 0) * 100) / 100;
+  const lines = debts.map((d) =>
+    d.handle
+      ? `Pay ${d.to} ${money(d.amount)} on Penny Pinch: ${d.handle}`
+      : `${d.to} is owed ${money(d.amount)} (no Penny Pinch added yet)`
+  );
+  sendPush(player.pushSubscription, {
+    title: `Square up: you owe ${money(total)}`,
+    body: lines.join("\n"),
+    tag: "pick-the-pack-settle",
+  });
+}
+
+function notifySettlementIfNew(room) {
+  for (const notice of rooms.takeNewSettlementNotices(room)) sendSettlementNotice(room, notice);
+}
+
+/** Every post-action notification check: whose turn it is, and who now owes whom. */
+function notifyAfterAction(room) {
+  notifyTurnIfChanged(room);
+  notifySettlementIfNew(room);
+}
+
 io.on("connection", (socket) => {
   socket.on(
     "create-room",
@@ -342,7 +378,7 @@ io.on("connection", (socket) => {
       const room = rooms.startRound(code, socket.id);
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyTurnIfChanged(room);
+      notifyAfterAction(room);
     }, "start-round")
   );
 
@@ -354,7 +390,7 @@ io.on("connection", (socket) => {
       const room = rooms.recastBet(sec.cleanCode(code), socket.id);
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyTurnIfChanged(room);
+      notifyAfterAction(room);
     }, "recast-bet")
   );
 
@@ -372,7 +408,7 @@ io.on("connection", (socket) => {
       }
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyTurnIfChanged(room);
+      notifyAfterAction(room);
     }, "ready-for-next-round")
   );
 
@@ -387,7 +423,7 @@ io.on("connection", (socket) => {
       const room = rooms.tapCard(sec.cleanCode(code), socket.id, sec.cleanCardId(cardId), sec.cleanOptionalCardId(targetCardId));
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyTurnIfChanged(room);
+      notifyAfterAction(room);
     }, "tap-card")
   );
 
@@ -398,7 +434,7 @@ io.on("connection", (socket) => {
       const room = rooms.tapDeck(sec.cleanCode(code), socket.id);
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyTurnIfChanged(room);
+      notifyAfterAction(room);
     }, "tap-deck")
   );
 
@@ -411,7 +447,7 @@ io.on("connection", (socket) => {
       const room = rooms.placeTarget(sec.cleanCode(code), socket.id, sec.cleanCardId(cardId));
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyTurnIfChanged(room);
+      notifyAfterAction(room);
     }, "place-target")
   );
 
@@ -427,7 +463,7 @@ io.on("connection", (socket) => {
       }
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyTurnIfChanged(room);
+      notifyAfterAction(room);
     }, "skip-stuck-player")
   );
 
@@ -436,9 +472,14 @@ io.on("connection", (socket) => {
   socket.on(
     "set-payment-handle",
     safeHandler(socket, ({ code, handle }, ack) => {
-      const room = rooms.setPaymentHandle(sec.cleanCode(code), socket.id, sec.cleanPaymentHandle(handle));
+      const cleaned = sec.cleanPaymentHandle(handle);
+      const room = rooms.setPaymentHandle(sec.cleanCode(code), socket.id, cleaned);
       ack({ ok: true });
       rooms.broadcastState(room, io);
+      if (cleaned) {
+        const me = room.players.find((p) => p.id === socket.id);
+        for (const notice of rooms.pendingNoticesForPayee(room, me.name)) sendSettlementNotice(room, notice);
+      }
     }, "set-payment-handle")
   );
 

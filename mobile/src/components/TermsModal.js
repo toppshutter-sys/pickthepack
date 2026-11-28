@@ -75,7 +75,8 @@ export default function TermsModal({ visible, onClose }) {
                 keeps your display name, room code and game state in memory while the room is
                 active; this isn't saved after the server restarts. If you turn on turn
                 notifications, your browser's push address is stored with your seat so we can
-                alert you, and is dropped when you turn notifications off or the room ends. If you
+                alert you (when it's your turn, and with what you owe and the winner's Penny Pinch
+                handle after a hand), and is dropped when you turn notifications off or the room ends. If you
                 add a Penny Pinch phone number or username, it's shown to the other players at your
                 table and kept in memory with your seat until the room ends. Your
                 device may store small preferences (like sound on/off, the name you last played under and your Penny Pinch handle)

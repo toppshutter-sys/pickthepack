@@ -128,6 +128,9 @@ class RoomManager {
       // thread an explicit "did the turn just change" flag through every
       // caller.
       lastTurnKey: null,
+      // How many room.settlement entries have already been push-notified
+      // to the players who owe them — see takeNewSettlementNotices.
+      settlementNotified: 0,
       // When the room last saw any real forward progress (a flip, a knock,
       // a placement, a recast, an ante-up, or a fresh deal) — see
       // skipStuckPlayer and STUCK_GRACE_MS.
@@ -535,7 +538,50 @@ class RoomManager {
   /** Clears the settle-up checklist and per-pot shares — called right before every fresh deal. */
   _resetSettlement(room) {
     room.settlement = [];
+    room.settlementNotified = 0;
     for (const p of room.players) p.potShare = 0;
+  }
+
+  /**
+   * Groups settle-up entries by the player who owes them, with the payee's
+   * current Penny Pinch handle attached: [{ playerIdx, debts: [{ to,
+   * amount, handle }] }]. One notice per debtor, so a loser on a split pot
+   * gets a single notification listing both winners.
+   */
+  _noticesFor(room, entries) {
+    const byDebtor = new Map();
+    for (const e of entries) {
+      const playerIdx = room.players.findIndex((p) => p.name === e.from);
+      if (playerIdx === -1) continue;
+      const payee = room.players.find((p) => p.name === e.to);
+      if (!byDebtor.has(playerIdx)) byDebtor.set(playerIdx, []);
+      byDebtor.get(playerIdx).push({ to: e.to, amount: e.amount, handle: (payee && payee.paymentHandle) || "" });
+    }
+    return [...byDebtor].map(([playerIdx, debts]) => ({ playerIdx, debts }));
+  }
+
+  /**
+   * Settle-up entries added since the last call, grouped per losing
+   * player — the caller push-notifies each one with who to pay and the
+   * winner's Penny Pinch handle. Like checkTurnNotification, it tracks its
+   * own "already notified" mark, so it's safe to call after any action
+   * and never notifies the same entry twice.
+   */
+  takeNewSettlementNotices(room) {
+    const fresh = room.settlement.slice(room.settlementNotified || 0);
+    room.settlementNotified = room.settlement.length;
+    return this._noticesFor(room, fresh);
+  }
+
+  /**
+   * When a winner adds or changes their Penny Pinch handle after the
+   * round already ended, re-notify everyone who still owes them so the
+   * first notification's "hasn't added their Penny Pinch yet" gets
+   * followed up with where to actually pay.
+   */
+  pendingNoticesForPayee(room, payeeName) {
+    if (room.status !== "round-over" && room.status !== "awaiting-recast") return [];
+    return this._noticesFor(room, room.settlement.filter((e) => e.to === payeeName && !e.received));
   }
 
   /**
