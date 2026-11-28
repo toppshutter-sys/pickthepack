@@ -9,9 +9,9 @@ const c = engine.makeCard;
 
 function seatRoom(names) {
   const rooms = new RoomManager();
-  const room = rooms.createRoom({ hostSocketId: "s0", hostName: names[0], packAmount: 5 });
+  const room = rooms.createRoom({ hostSocketId: "s0", hostName: names[0], packAmount: 5, paymentHandle: `${names[0]}-pp` });
   for (let i = 1; i < names.length; i++) {
-    rooms.joinRoom({ code: room.code, socketId: `s${i}`, playerName: names[i] });
+    rooms.joinRoom({ code: room.code, socketId: `s${i}`, playerName: names[i], paymentHandle: `${names[i]}-pp` });
   }
   return { rooms, room };
 }
@@ -386,38 +386,10 @@ function forceRoundOver(rooms, room) {
   return r;
 }
 
-test("readyForNextRound: the next round only deals once every connected player has readied up", () => {
-  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
-  forceRoundOver(rooms, room);
-  const contributedBefore = room.players.map((p) => p.totalContributed);
-
-  let { room: after } = rooms.readyForNextRound(room.code, "s0");
-  assert.equal(after.status, "round-over", "still waiting on Bo and Cy");
-  ({ room: after } = rooms.readyForNextRound(room.code, "s1"));
-  assert.equal(after.status, "round-over", "still waiting on Cy");
-  ({ room: after } = rooms.readyForNextRound(room.code, "s2"));
-  // Everyone's readied up now — a fresh hand should have dealt. Checked
-  // via ante collection, not `status !== "round-over"` — the fresh deal
-  // can itself land right back on an instant win (a real, ~1-in-5-ish
-  // outcome, not a bug), which would make that assertion flaky.
-  after.players.forEach((p, i) => {
-    assert.equal(p.totalContributed, contributedBefore[i] + room.packAmount);
-  });
-});
-
-test("readyForNextRound: ante is collected from everyone once the next round deals", () => {
-  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
-  forceRoundOver(rooms, room);
-  const contributedBefore = room.players.map((p) => p.totalContributed);
-
-  rooms.readyForNextRound(room.code, "s0");
-  rooms.readyForNextRound(room.code, "s1");
-  const { room: after } = rooms.readyForNextRound(room.code, "s2");
-
-  after.players.forEach((p, i) => {
-    assert.equal(p.totalContributed, contributedBefore[i] + room.packAmount);
-  });
-});
+/** The socketId of (one of) the winner(s) of the hand that just ended — see _lastWinnerIndices. */
+function winnerSocketId(rooms, room) {
+  return room.players[rooms._lastWinnerIndices(room)[0]].id;
+}
 
 test("readyForNextRound: rejected when the round isn't actually over", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
@@ -430,50 +402,116 @@ test("readyForNextRound: rejected for a socket not seated in the room", () => {
   assert.throws(() => rooms.readyForNextRound(room.code, "stranger"), /not seated/);
 });
 
-test("readyForNextRound: a disconnected player is skipped, not waited on", () => {
+test("readyForNextRound: purely informational — never deals, even once every connected player has signaled they're in", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
   forceRoundOver(rooms, room);
   const contributedBefore = room.players.map((p) => p.totalContributed);
-  rooms.markDisconnected("s2"); // Cy vanishes instead of anteing up
-  rooms.readyForNextRound(room.code, "s0");
-  const { room: after } = rooms.readyForNextRound(room.code, "s1");
-  // Only Ann and Bo needed to ready up — Cy being disconnected shouldn't
-  // block progress. Checked via ante collection, not `status !==
-  // "round-over"` — the fresh deal can itself land right back on an
-  // instant win (a real, ~1-in-5-ish outcome, not a bug), which would
-  // make that assertion flaky.
-  assert.equal(after.players[0].totalContributed, contributedBefore[0] + room.packAmount);
-  assert.equal(after.players[1].totalContributed, contributedBefore[1] + room.packAmount);
+
+  let { room: after, booted } = rooms.readyForNextRound(room.code, "s0");
+  assert.deepEqual(booted, []);
+  ({ room: after } = rooms.readyForNextRound(room.code, "s1"));
+  ({ room: after } = rooms.readyForNextRound(room.code, "s2"));
+  // Everyone's "in" now — still round-over, nobody's ante touched, no
+  // fresh hand. Only dealNextHand (the winner's own call) deals.
+  assert.equal(after.status, "round-over");
+  assert.deepEqual(after.players.map((p) => p.totalContributed), contributedBefore);
+  assert.deepEqual(rooms.toPlayerState(after, "s0").round.nextRoundReady, [true, true, true]);
 });
 
-test("readyForNextRound: the last holdout disconnecting resolves the wait automatically", () => {
+test("markDisconnected: never auto-deals, even when the disconnecting player was the only holdout", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
   forceRoundOver(rooms, room);
   const contributedBefore = room.players.map((p) => p.totalContributed);
   rooms.readyForNextRound(room.code, "s0");
   rooms.readyForNextRound(room.code, "s1");
-  // Cy is the only holdout — disconnecting them (instead of anteing up)
-  // should resolve the wait rather than leaving it stuck forever. Same
-  // ante-collection check as above, for the same reason.
-  const { room: after } = rooms.markDisconnected("s2");
-  assert.equal(after.players[0].totalContributed, contributedBefore[0] + room.packAmount);
-  assert.equal(after.players[1].totalContributed, contributedBefore[1] + room.packAmount);
+  // Cy was the only one who hadn't signaled "in" — disconnecting them
+  // used to auto-deal the next hand; it no longer deals anything at all.
+  const { room: after, booted } = rooms.markDisconnected("s2");
+  assert.deepEqual(booted, []);
+  assert.equal(after.status, "round-over");
+  assert.deepEqual(after.players.map((p) => p.totalContributed), contributedBefore);
 });
 
-test("readyForNextRound: a player who can no longer afford the ante is booted before the next deal", () => {
+test("dealNextHand: the winner of the last hand can deal the next one", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
   forceRoundOver(rooms, room);
-  const bo = room.players.find((p) => p.name === "Bo");
-  // Bo may have won the forced round (forceRoundOver doesn't control who
-  // wins) — reset totalWon too, or a large enough win could offset this
-  // override and leave Bo eligible after all.
-  bo.totalWon = 0;
-  bo.totalContributed = STARTING_BALANCE - 4; // net = 50 + 0 - 46 = 4, can't cover the $5 ante
+  const contributedBefore = room.players.map((p) => p.totalContributed);
+  const { room: after } = rooms.dealNextHand(room.code, winnerSocketId(rooms, room));
+  // A fresh hand dealt — checked via ante collection, not `status`, since
+  // the new deal can itself land right back on round-over (a real,
+  // ~1-in-5-ish instant-win outcome), which would make that flaky.
+  after.players.forEach((p, i) => {
+    if (p.connected) assert.equal(p.totalContributed, contributedBefore[i] + room.packAmount);
+  });
+});
 
-  rooms.readyForNextRound(room.code, "s0");
-  const { room: after, booted } = rooms.readyForNextRound(room.code, "s2");
-  assert.deepEqual(booted, [{ socketId: "s1", name: "Bo" }]);
-  assert.deepEqual(after.players.map((p) => p.name), ["Ann", "Cy"]);
+test("dealNextHand: rejected for anyone who isn't the winner of the last hand", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  const r = forceRoundOver(rooms, room);
+  const winnerIdx = rooms._lastWinnerIndices(room)[0];
+  const loserIdx = room.players.findIndex((p, i) => i !== winnerIdx);
+  assert.throws(
+    () => rooms.dealNextHand(room.code, room.players[loserIdx].id),
+    new RegExp(`Only ${room.players[winnerIdx].name}, who won the last hand, can deal the next one`)
+  );
+});
+
+test("dealNextHand: any winner on a split pot can deal", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo"]);
+  // Two same-suit (hearts) flushes with equal totals — a genuine tie,
+  // constructed directly rather than hoping a natural deal produces one
+  // (see the identical technique in _resolveTarget's own split-pot test).
+  const hands = [
+    [c("3", "hearts"), c("8", "hearts"), c("10", "hearts")], // flush, total 21
+    [c("4", "hearts"), c("6", "hearts"), c("J", "hearts")], // flush, total 21
+  ];
+  const deck = [c("2", "spades")]; // dummy — just needs a non-J/6 top card
+  rooms._collectAnte(room);
+  rooms._resolveTarget(room, hands, deck);
+  assert.equal(room.status, "round-over");
+  assert.deepEqual(rooms._lastWinnerIndices(room), [0, 1]);
+
+  // Either winner's socket can deal — not just the first one.
+  assert.doesNotThrow(() => rooms.dealNextHand(room.code, room.players[1].id));
+});
+
+test("dealNextHand: deals even when nobody tapped 'I'm in' and nobody squared up", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  forceRoundOver(rooms, room);
+  assert.ok(room.settlement.length > 0, "something should be owed from the hand that just ended");
+  const contributedBefore = room.players.map((p) => p.totalContributed);
+  // Nobody called readyForNextRound, nobody marked a settlement entry paid.
+  const { room: after } = rooms.dealNextHand(room.code, winnerSocketId(rooms, room));
+  after.players.forEach((p, i) => {
+    if (p.connected) assert.equal(p.totalContributed, contributedBefore[i] + room.packAmount);
+  });
+});
+
+test("dealNextHand: boots a player who can no longer afford the ante", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  forceRoundOver(rooms, room);
+  const winnerIdx = rooms._lastWinnerIndices(room)[0];
+  // Any seat other than the winner's — forceRoundOver doesn't control who
+  // wins, so picking by position (not by name) keeps this correct however
+  // the forced round happened to resolve.
+  const target = room.players.find((p, i) => i !== winnerIdx);
+  target.totalWon = 0;
+  target.totalContributed = STARTING_BALANCE - 4; // net = 50 + 0 - 46 = 4, can't cover the $5 ante
+
+  const { room: after, booted } = rooms.dealNextHand(room.code, room.players[winnerIdx].id);
+  assert.deepEqual(booted, [{ socketId: target.id, name: target.name }]);
+  assert.ok(!after.players.some((p) => p.name === target.name));
+});
+
+test("dealNextHand: rejected when the round isn't actually over", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo"]);
+  assert.throws(() => rooms.dealNextHand(room.code, "s0"), /Nothing to deal right now/);
+});
+
+test("dealNextHand: rejected for a socket not seated in the room", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  forceRoundOver(rooms, room);
+  assert.throws(() => rooms.dealNextHand(room.code, "stranger"), /not seated/);
 });
 
 test("toPlayerState: exposes nextRoundReady the same shape as recastReady", () => {
@@ -505,7 +543,7 @@ test("joinRoom: allowed between hands (round-over), not just from the lobby", ()
   do {
     r = rooms.startRound(room.code);
   } while (r.status !== "round-over");
-  const after = rooms.joinRoom({ code: room.code, socketId: "late", playerName: "Cy" });
+  const after = rooms.joinRoom({ code: room.code, socketId: "late", playerName: "Cy", paymentHandle: "pp" });
   assert.deepEqual(after.players.map((p) => p.name), ["Ann", "Bo", "Cy"]);
 });
 
@@ -516,7 +554,7 @@ test("joinRoom: rejected mid-round (round-active) — no hand to slot a new play
     r = rooms.startRound(room.code);
   } while (r.status !== "round-active");
   assert.throws(
-    () => rooms.joinRoom({ code: room.code, socketId: "late", playerName: "Cy" }),
+    () => rooms.joinRoom({ code: room.code, socketId: "late", playerName: "Cy", paymentHandle: "pp" }),
     /Round already in progress/
   );
 });
@@ -525,7 +563,7 @@ test("joinRoom: rejected during awaiting-recast", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
   forceAwaitingRecast(rooms, room);
   assert.throws(
-    () => rooms.joinRoom({ code: room.code, socketId: "late", playerName: "Dee" }),
+    () => rooms.joinRoom({ code: room.code, socketId: "late", playerName: "Dee", paymentHandle: "pp" }),
     /Round already in progress/
   );
 });
@@ -533,7 +571,7 @@ test("joinRoom: rejected during awaiting-recast", () => {
 test("joinRoom: capped at 6 players even between hands", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo", "Cy", "Dee", "Eve", "Fay"]);
   assert.throws(
-    () => rooms.joinRoom({ code: room.code, socketId: "s6", playerName: "Gus" }),
+    () => rooms.joinRoom({ code: room.code, socketId: "s6", playerName: "Gus", paymentHandle: "pp" }),
     /Room is full/
   );
 });
@@ -541,7 +579,7 @@ test("joinRoom: capped at 6 players even between hands", () => {
 test("joinRoom: rejected when the name is already taken at this table", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
   assert.throws(
-    () => rooms.joinRoom({ code: room.code, socketId: "s2", playerName: "Ann" }),
+    () => rooms.joinRoom({ code: room.code, socketId: "s2", playerName: "Ann", paymentHandle: "pp" }),
     /already in this room/
   );
 });
@@ -549,18 +587,18 @@ test("joinRoom: rejected when the name is already taken at this table", () => {
 test("joinRoom: name uniqueness is case-insensitive", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
   assert.throws(
-    () => rooms.joinRoom({ code: room.code, socketId: "s2", playerName: "ann" }),
+    () => rooms.joinRoom({ code: room.code, socketId: "s2", playerName: "ann", paymentHandle: "pp" }),
     /already in this room/
   );
   assert.throws(
-    () => rooms.joinRoom({ code: room.code, socketId: "s2", playerName: "ANN" }),
+    () => rooms.joinRoom({ code: room.code, socketId: "s2", playerName: "ANN", paymentHandle: "pp" }),
     /already in this room/
   );
 });
 
 test("joinRoom: a genuinely different name is unaffected by the uniqueness check", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
-  const after = rooms.joinRoom({ code: room.code, socketId: "s2", playerName: "Cy" });
+  const after = rooms.joinRoom({ code: room.code, socketId: "s2", playerName: "Cy", paymentHandle: "pp" });
   assert.deepEqual(after.players.map((p) => p.name), ["Ann", "Bo", "Cy"]);
 });
 
@@ -1097,13 +1135,43 @@ test("skipStuckPlayer: a disconnected player during awaiting-recast is never rep
   assert.throws(() => rooms.skipStuckPlayer(room.code, "s0", 1), /isn't holding anything up/);
 });
 
-test("skipStuckPlayer: force-antes on behalf of a stuck player during round-over", () => {
+test("skipStuckPlayer: deals the next hand on the winner's behalf during round-over", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
   forceRoundOver(rooms, room);
+  const winnerIdx = rooms._lastWinnerIndices(room)[0];
+  const requesterIdx = room.players.findIndex((p, i) => i !== winnerIdx);
+  const contributedBefore = room.players.map((p) => p.totalContributed);
   room.waitingSince = Date.now() - (STUCK_GRACE_MS + 100);
-  const { room: after } = rooms.skipStuckPlayer(room.code, "s0", 1); // Bo is stuck
-  assert.equal(after.status, "round-over", "still waiting on Cy");
-  assert.ok(room.nextRoundReady.has("s1"), "Bo's ante was confirmed on their behalf");
+
+  const { room: after } = rooms.skipStuckPlayer(room.code, room.players[requesterIdx].id, winnerIdx);
+  after.players.forEach((p, i) => {
+    if (p.connected) assert.equal(p.totalContributed, contributedBefore[i] + room.packAmount);
+  });
+  const messages = after.log.map((entry) => entry.message);
+  assert.ok(messages.some((m) => m.includes("was taking too long to deal") && m.includes("dealt the next hand")));
+});
+
+test("skipStuckPlayer: rejects a round-over target who isn't the winner", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  forceRoundOver(rooms, room);
+  const winnerIdx = rooms._lastWinnerIndices(room)[0];
+  const nonWinnerIdx = room.players.findIndex((p, i) => i !== winnerIdx);
+  const requesterIdx = room.players.findIndex((p, i) => i !== winnerIdx && i !== nonWinnerIdx);
+  room.waitingSince = Date.now() - (STUCK_GRACE_MS + 100);
+  assert.throws(
+    () => rooms.skipStuckPlayer(room.code, room.players[requesterIdx].id, nonWinnerIdx),
+    /isn't holding anything up/
+  );
+});
+
+test("skipStuckPlayer: a disconnected winner can still be dealt for during round-over", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  forceRoundOver(rooms, room);
+  const winnerIdx = rooms._lastWinnerIndices(room)[0];
+  const requesterIdx = room.players.findIndex((p, i) => i !== winnerIdx);
+  room.players[winnerIdx].connected = false;
+  room.waitingSince = Date.now() - (STUCK_GRACE_MS + 100);
+  assert.doesNotThrow(() => rooms.skipStuckPlayer(room.code, room.players[requesterIdx].id, winnerIdx));
 });
 
 test("skipStuckPlayer: rejects skipping yourself", () => {
@@ -1219,12 +1287,21 @@ test("settlement: never blocks anteing up — the next hand deals with nobody sq
   assert.ok(after.settlement.every((e) => e.paid === false && e.received === false));
 });
 
+test("createRoom/joinRoom: the payment handle passed in at seating is stored and shown via toPlayerState", () => {
+  const rooms = new RoomManager();
+  const room = rooms.createRoom({ hostSocketId: "s0", hostName: "Ann", packAmount: 5, paymentHandle: "ann-pp" });
+  rooms.joinRoom({ code: room.code, socketId: "s1", playerName: "Bo", paymentHandle: "bo-pp" });
+  const state = rooms.toPlayerState(room, "s0");
+  assert.equal(state.players[0].paymentHandle, "ann-pp");
+  assert.equal(state.players[1].paymentHandle, "bo-pp");
+});
+
 test("setPaymentHandle: shown to the table via toPlayerState", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
   rooms.setPaymentHandle(room.code, "s0", "758-555-0101");
   const state = rooms.toPlayerState(room, "s1");
   assert.equal(state.players[0].paymentHandle, "758-555-0101");
-  assert.equal(state.players[1].paymentHandle, "");
+  assert.equal(state.players[1].paymentHandle, "Bo-pp", "Bo's own handle (set at seating) is untouched");
   assert.ok(Array.isArray(state.settlement));
 });
 
@@ -1245,7 +1322,10 @@ test("takeNewSettlementNotices: one notice per loser with the winner's handle, n
 
 test("takeNewSettlementNotices: a dealer's-card win notifies at the pause; the reset clears the mark", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
-  forceAwaitingRecast(rooms, room);
+  const r = forceAwaitingRecast(rooms, room);
+  // Every seated player has a handle now (see seatRoom) — clear the
+  // dealer's to specifically exercise the "hasn't added one yet" wording.
+  rooms.setPaymentHandle(room.code, room.players[r.dealerIndex].id, "");
   const notices = rooms.takeNewSettlementNotices(room);
   assert.equal(notices.length, 1);
   assert.equal(notices[0].debts[0].handle, "", "winner hasn't added a handle");

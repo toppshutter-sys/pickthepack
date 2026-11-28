@@ -266,9 +266,11 @@ function notifyAfterAction(room) {
 io.on("connection", (socket) => {
   socket.on(
     "create-room",
-    safeHandler(socket, ({ playerName, packAmount }, ack) => {
+    safeHandler(socket, ({ playerName, packAmount, paymentHandle }, ack) => {
       const name = sec.cleanName(playerName);
       if (packAmount !== 5 && packAmount !== 10) throw new Error("Pack must be 5 or 10");
+      const handle = sec.cleanPaymentHandle(paymentHandle);
+      if (!handle) throw new Error("Add your Penny Pinch phone number or username to play");
       if (!createLimiter.hit(socket.data.ip)) {
         sec.logSecurity("create-room-limit", { ip: socket.data.ip });
         throw new Error("You've opened a lot of rooms recently — try again in a few minutes");
@@ -278,7 +280,7 @@ io.on("connection", (socket) => {
         throw new Error("The server is full right now — try again shortly");
       }
 
-      const room = rooms.createRoom({ hostSocketId: socket.id, hostName: name, packAmount });
+      const room = rooms.createRoom({ hostSocketId: socket.id, hostName: name, packAmount, paymentHandle: handle });
       socket.join(room.code);
       ack({ ok: true, code: room.code, seatToken: rooms.seatTokenFor(room, socket.id) });
       rooms.broadcastState(room, io);
@@ -287,13 +289,15 @@ io.on("connection", (socket) => {
 
   socket.on(
     "join-room",
-    safeHandler(socket, ({ code, playerName }, ack) => {
+    safeHandler(socket, ({ code, playerName, paymentHandle }, ack) => {
       const name = sec.cleanName(playerName);
+      const handle = sec.cleanPaymentHandle(paymentHandle);
+      if (!handle) throw new Error("Add your Penny Pinch phone number or username to play");
       if (!joinLimiter.hit(socket.data.ip)) {
         sec.logSecurity("join-limit", { ip: socket.data.ip });
         throw new Error("Too many attempts — wait a few minutes and try again");
       }
-      const room = rooms.joinRoom({ code: sec.cleanCode(code), socketId: socket.id, playerName: name });
+      const room = rooms.joinRoom({ code: sec.cleanCode(code), socketId: socket.id, playerName: name, paymentHandle: handle });
       socket.join(room.code);
       ack({ ok: true, code: room.code, seatToken: rooms.seatTokenFor(room, socket.id) });
       rooms.broadcastState(room, io);
@@ -394,11 +398,9 @@ io.on("connection", (socket) => {
     }, "recast-bet")
   );
 
-  // Once a round ends, every player individually confirms they want to
-  // ante up and continue (or leaves instead, via the ordinary leave-room
-  // flow) — the next hand deals automatically once everyone still
-  // connected has done this, same "everyone opts in" pattern recast-bet
-  // already uses for a dealer's-card win.
+  // Once a round ends, every other player can signal they're in — purely
+  // informational (see readyForNextRound's own doc comment). It never
+  // deals; only the winner's deal-next-hand below does that.
   socket.on(
     "ready-for-next-round",
     safeHandler(socket, ({ code }, ack) => {
@@ -410,6 +412,23 @@ io.on("connection", (socket) => {
       rooms.broadcastState(room, io);
       notifyAfterAction(room);
     }, "ready-for-next-round")
+  );
+
+  // The winner of the last hand deals the next one, whenever they decide
+  // to — not gated on anyone else's "I'm in" or on the settle-up checklist
+  // (see dealNextHand's own doc comment for why: the app never blocks the
+  // game on payment).
+  socket.on(
+    "deal-next-hand",
+    safeHandler(socket, ({ code }, ack) => {
+      const { room, booted } = rooms.dealNextHand(sec.cleanCode(code), socket.id);
+      for (const b of booted) {
+        io.to(b.socketId).emit("booted", { reason: "Your balance can't cover this room's ante anymore." });
+      }
+      ack({ ok: true });
+      rooms.broadcastState(room, io);
+      notifyAfterAction(room);
+    }, "deal-next-hand")
   );
 
   // Player tapped one of their own cards, asserting it matches the target.

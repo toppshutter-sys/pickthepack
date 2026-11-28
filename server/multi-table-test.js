@@ -66,6 +66,14 @@ function waitAll(clients) {
   return Promise.all(clients.map(nextState));
 }
 
+/** Same winner-index logic the server/client both use (see _lastWinnerIndices in rooms.js): a non-empty winnerIndices array (instant win), else dealerIndex (matched-out win). */
+function winnerIndicesFromState(state) {
+  if (state.round && Array.isArray(state.round.winnerIndices) && state.round.winnerIndices.length > 0) {
+    return state.round.winnerIndices;
+  }
+  return [state.dealerIndex];
+}
+
 async function connectClient(name) {
   // reconnection: false is load-bearing here, not just belt-and-suspenders
   // — socket.io-client reconnects with a BRAND NEW socket.id by default,
@@ -88,10 +96,14 @@ async function playTable({ tableIndex, playerCount, packAmount, rounds }) {
   const clients = [];
   for (const name of names) clients.push(await connectClient(name));
 
-  const created = await emitAck(clients[0].socket, "create-room", { playerName: clients[0].name, packAmount });
+  const created = await emitAck(clients[0].socket, "create-room", {
+    playerName: clients[0].name,
+    packAmount,
+    paymentHandle: `${clients[0].name}-pp`,
+  });
   const code = created.code;
   for (let i = 1; i < clients.length; i++) {
-    await emitAck(clients[i].socket, "join-room", { code, playerName: clients[i].name });
+    await emitAck(clients[i].socket, "join-room", { code, playerName: clients[i].name, paymentHandle: `${clients[i].name}-pp` });
   }
   // Let everyone settle on the initial lobby room-state before dealing.
   await new Promise((r) => setTimeout(r, 150));
@@ -189,20 +201,23 @@ async function playTable({ tableIndex, playerCount, packAmount, rounds }) {
       assert(states[i].code === code, `table ${tableIndex}, viewer ${i}: room code mismatch — got ${states[i].code}, expected ${code}`);
     }
 
-    // Ready-up for the next round (every player individually) — this is
-    // what actually deals the next hand; `states` carries forward into
-    // the next loop iteration already reflecting that fresh deal.
+    // Everyone except the winner signals "I'm in" — purely informational
+    // now (see readyForNextRound in rooms.js), doesn't deal anything by
+    // itself. Only the winner of the hand that just ended can deal the
+    // next one (dealNextHand); `states` carries forward into the next
+    // loop iteration already reflecting that fresh deal.
     if (round < rounds - 1) {
+      const winnerIdxs = winnerIndicesFromState(states[0]);
       for (const c of clients) {
+        const idx = clients.indexOf(c);
+        if (winnerIdxs.includes(idx)) continue;
         const p = waitAll(clients);
         await emitAck(c.socket, "ready-for-next-round", { code });
         states = await p;
-        // Once everyone's readied up, the next round has already dealt —
-        // stop before any remaining clients in this loop redundantly call
-        // ready-for-next-round again (which would now legitimately error,
-        // "Nothing to ante up for right now," since status moved on).
-        if (states[0].status !== "round-over") break;
       }
+      const dealP = waitAll(clients);
+      await emitAck(clients[winnerIdxs[0]].socket, "deal-next-hand", { code });
+      states = await dealP;
     }
    } catch (e) {
      const nets = clients.map((c, i) => {

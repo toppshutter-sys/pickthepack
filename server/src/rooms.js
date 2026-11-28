@@ -87,7 +87,7 @@ class RoomManager {
     this.rooms = new Map();
   }
 
-  createRoom({ hostSocketId, hostName, packAmount }) {
+  createRoom({ hostSocketId, hostName, packAmount, paymentHandle }) {
     let code;
     do {
       code = makeRoomCode();
@@ -97,7 +97,7 @@ class RoomManager {
       code,
       packAmount, // 5 or 10
       players: [
-        { id: hostSocketId, name: hostName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0, potShare: 0, paymentHandle: "" },
+        { id: hostSocketId, name: hostName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0, potShare: 0, paymentHandle },
       ],
       potAmount: 0,
       dealerIndex: 0,
@@ -148,7 +148,7 @@ class RoomManager {
   // indices reason leaveRoom blocks leaving then — every hand, the pot,
   // and turn order are indexed by seat position, and a new player has no
   // hand yet to slot into an already-dealt round.
-  joinRoom({ code, socketId, playerName }) {
+  joinRoom({ code, socketId, playerName, paymentHandle }) {
     const room = this.rooms.get(code);
     if (!room) throw new Error("Room not found");
     if (room.status === "round-active" || room.status === "awaiting-recast") {
@@ -159,7 +159,7 @@ class RoomManager {
     if (room.players.some((p) => p.name.toLowerCase() === playerName.toLowerCase())) {
       throw new Error(`"${playerName}" is already in this room — enter a different name`);
     }
-    room.players.push({ id: socketId, name: playerName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0, potShare: 0, paymentHandle: "" });
+    room.players.push({ id: socketId, name: playerName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0, potShare: 0, paymentHandle });
     return room;
   }
 
@@ -387,14 +387,12 @@ class RoomManager {
       player.connected = false;
       player.disconnectedAt = Date.now();
     }
-    // If everyone else had already recast/readied-up and this was the
-    // last holdout, their disconnecting shouldn't leave the table stuck
-    // waiting forever — one or the other is ever actually relevant at a
-    // time (a room is never in both awaiting-recast and round-over), so
-    // both being called unconditionally here is harmless.
+    // Recasting still auto-resolves once everyone still connected has
+    // done it — that's a mid-hand, everyone-opts-in step, unrelated to who
+    // deals the NEXT hand (see dealNextHand: only the winner decides that,
+    // and disconnecting doesn't hand that decision to anyone else).
     this._maybeResolveRecast(room);
-    const booted = this._maybeStartNextRound(room);
-    return { room, booted };
+    return { room, booted: [] };
   }
 
   addLog(room, message) {
@@ -444,14 +442,13 @@ class RoomManager {
   }
 
   /**
-   * A player confirms they want to ante up and continue for the next
-   * round, once the current one is over — the round-over equivalent of
-   * recastBet, and replaces the old "only the winner decides for
-   * everyone" model with the same "everyone explicitly opts in, or
-   * leaves instead" pattern already used for a dealer's-card recast.
-   * Once every still-connected player has confirmed, a fresh hand deals
-   * automatically (see _maybeStartNextRound) — nobody needs to separately
-   * tap a "deal" button on top of this.
+   * A player signals they're in for the next round, once the current one
+   * is over — purely informational. It never deals: only the winner of
+   * the last hand decides when that happens (see dealNextHand), once the
+   * table's squared up or whenever they're ready. Staying off this list
+   * doesn't stop the winner from dealing anyway — everyone still seated
+   * antes in regardless (see _dealNextHand) — so the real way to sit a
+   * round out is to leave before the winner deals.
    */
   readyForNextRound(code, socketId) {
     const room = this.rooms.get(code);
@@ -463,30 +460,56 @@ class RoomManager {
 
     room.nextRoundReady.add(socketId);
     room.waitingSince = Date.now();
-    const booted = this._maybeStartNextRound(room);
-    return { room, booted };
+    return { room, booted: [] };
   }
 
   /**
-   * Once every still-connected, still-eligible player has confirmed
-   * readyForNextRound, boots anyone who can no longer afford the ante
-   * (see bootIneligiblePlayers — same eligibility check startRound's
-   * caller runs, just triggered here instead since there's no single
-   * "deal" tap anymore) and deals a fresh hand. A connected player who
-   * can't actually afford this table's ante is excluded from "still
-   * waiting" — they're about to be booted regardless, so the rest of the
-   * table shouldn't be stuck waiting on a confirmation from someone who
-   * has no real choice left to confirm. Returns the array of booted
+   * The seat index(es) who won the hand that just ended: an instant win's
+   * (possibly tied, split-pot) winnerIndices if there is one, otherwise
+   * the single dealerIndex a matched-out win leaves pointing at the
+   * winner (see _applyTurnResult/_resolveTarget). The only player(s)
+   * allowed to deal the next hand — see dealNextHand.
+   */
+  _lastWinnerIndices(room) {
+    if (room.round && Array.isArray(room.round.winnerIndices) && room.round.winnerIndices.length > 0) {
+      return room.round.winnerIndices;
+    }
+    return [room.dealerIndex];
+  }
+
+  /**
+   * The winner of the last hand deals the next one, whenever they're
+   * ready — not once everyone's confirmed readyForNextRound, which is
+   * purely informational now. Anyone else gets a clear, named rejection
+   * rather than a generic "not your turn." A disconnected winner can
+   * still be dealt for on their behalf — see skipStuckPlayer.
+   */
+  dealNextHand(code, socketId) {
+    const room = this.rooms.get(code);
+    if (!room) throw new Error("Room not found");
+    if (room.status !== "round-over") throw new Error("Nothing to deal right now");
+    const playerIdx = room.players.findIndex((p) => p.id === socketId);
+    if (playerIdx === -1) throw new Error("You're not seated in this room");
+    const winnerIndices = this._lastWinnerIndices(room);
+    if (!winnerIndices.includes(playerIdx)) {
+      const names = winnerIndices.map((i) => room.players[i].name).join(" and ");
+      throw new Error(`Only ${names}, who won the last hand, can deal the next one`);
+    }
+    return { room, booted: this._dealNextHand(room) };
+  }
+
+  /**
+   * Deals a fresh hand right now — called once the winner decides to (see
+   * dealNextHand) or on their behalf once they've gone quiet too long
+   * (see skipStuckPlayer). Never waits on anyone else: boots anyone who
+   * can no longer afford the ante (see bootIneligiblePlayers — same
+   * eligibility check startRound's caller runs) and deals regardless of
+   * who's tapped "I'm in" or squared up. Returns the array of booted
    * players (see bootIneligiblePlayers) so the caller can notify them
    * directly.
    */
-  _maybeStartNextRound(room) {
+  _dealNextHand(room) {
     if (room.status !== "round-over") return [];
-    const stillWaiting = room.players.some(
-      (p) => p.connected && this._netFor(p) >= room.packAmount && !room.nextRoundReady.has(p.id)
-    );
-    if (stillWaiting) return [];
-
     const booted = this.bootIneligiblePlayers(room.code);
     // bootIneligiblePlayers may have deleted the room entirely, or dropped
     // it below 2 players (reset to lobby) — either way, there's nothing
@@ -920,9 +943,9 @@ class RoomManager {
 
     const notStuck = () => new Error("That player isn't holding anything up right now");
 
-    // Normalized to always { room, booted } — readyForNextRound is the only
-    // one of the four underlying methods that can itself boot someone (an
-    // ante they can no longer cover), so the other three just report none.
+    // Normalized to always { room, booted } — _dealNextHand is the only
+    // one of these that can itself boot someone (an ante they can no
+    // longer cover), so the other branches just report none.
     if (room.status === "round-active" && room.round) {
       const placementPending = room.round.pendingPlacement !== null && room.round.pendingPlacement !== undefined;
       if (placementPending && room.round.pendingPlacement === targetIdx) {
@@ -948,9 +971,14 @@ class RoomManager {
       return { room: this.recastBet(code, target.id), booted: [] };
     }
     if (room.status === "round-over") {
-      if (!target.connected || (room.nextRoundReady && room.nextRoundReady.has(target.id))) throw notStuck();
-      this.addLog(room, `${target.name} was taking too long, so ${requester.name} anted up for them.`);
-      return this.readyForNextRound(code, target.id);
+      // The only party who can hold up round-over now is the winner —
+      // everyone else's readyForNextRound is purely informational, and the
+      // winner can deal regardless of who's confirmed. A disconnected
+      // winner can still be dealt for (no `target.connected` check), same
+      // as a disconnected flip-turn player above.
+      if (!this._lastWinnerIndices(room).includes(targetIdx)) throw notStuck();
+      this.addLog(room, `${target.name} was taking too long to deal, so ${requester.name} dealt the next hand.`);
+      return { room, booted: this._dealNextHand(room) };
     }
     throw notStuck();
   }

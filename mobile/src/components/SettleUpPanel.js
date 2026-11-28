@@ -31,8 +31,10 @@ export default function SettleUpPanel({ players, you, settlement, busy, onSetHan
     return (p && p.paymentHandle) || "";
   };
   const done = settlement.filter((e) => e.received).length;
-  const iAmOwed = settlement.some((e) => e.to === me?.name);
-  const showHandleEditor = editing || (!myHandle && iAmOwed);
+  // A handle is required to join a room at all now (see HomeScreen), so
+  // there's no longer a "just won and still hasn't set one" case worth
+  // auto-opening the editor for — the compact "edit" link is enough.
+  const showHandleEditor = editing;
 
   async function save() {
     const ok = await onSetHandle(draft.trim());
@@ -141,8 +143,8 @@ export default function SettleUpPanel({ players, you, settlement, busy, onSetHan
       })}
 
       <Text style={styles.footnote}>
-        Send money in the Penny Pinch app. Pick the Pack doesn't process, check or guarantee payments. Square up
-        before you ante in for the next hand.
+        Send money in the Penny Pinch app. Pick the Pack doesn't process, check or guarantee payments. The winner
+        deals the next hand when the table's ready.
       </Text>
     </GlassPanel>
   );

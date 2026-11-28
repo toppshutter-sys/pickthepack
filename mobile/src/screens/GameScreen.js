@@ -714,6 +714,11 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
     ? new Set([round.winnerIndex])
     : new Set();
   const isSplit = winnerSet.size > 1;
+  // Only the winner of the last hand decides when the next one deals (see
+  // dealNextHand in rooms.js) — winnerSet is exactly that same set of seat
+  // indices, computed the same way server-side (_lastWinnerIndices).
+  const iAmWinner = winnerSet.has(you);
+  const winnerNames = [...winnerSet].map((i) => players[i].name).join(" and ");
   const opponents = players.map((p, i) => ({ p, i })).filter((o) => o.i !== you);
   // Narrower per seat as more opponents crowd the arc, so up to 5 still
   // fit around the oval without piling on top of each other.
@@ -764,19 +769,31 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
       {(isInstantWin || isRoundOver) && settleUpPanel}
 
       {(isInstantWin || isRoundOver) && (
-        <View style={styles.winnerActionsRow}>
-          <GradientButton variant="secondary" onPress={handleLeave} disabled={busy} style={styles.winnerActionButton}>
-            Leave room
-          </GradientButton>
-          {!(round.nextRoundReady && round.nextRoundReady[you]) && (
-            <GradientButton onPress={() => act("ready-for-next-round")} disabled={busy} style={styles.winnerActionButton}>
-              {busy ? "…" : `Ante Up $${packAmount}`}
+        <>
+          <View style={styles.winnerActionsRow}>
+            <GradientButton variant="secondary" onPress={handleLeave} disabled={busy} style={styles.winnerActionButton}>
+              Leave room
             </GradientButton>
-          )}
-        </View>
-      )}
-      {(isInstantWin || isRoundOver) && round.nextRoundReady && round.nextRoundReady[you] && (
-        <Text style={styles.waitingText}>Waiting for everyone else to ante up…</Text>
+            {iAmWinner ? (
+              <GradientButton onPress={() => act("deal-next-hand")} disabled={busy} style={styles.winnerActionButton}>
+                {busy ? "…" : "Deal next hand"}
+              </GradientButton>
+            ) : round.nextRoundReady && round.nextRoundReady[you] ? (
+              <View style={[styles.winnerActionButton, styles.imInDone]}>
+                <Text style={styles.imInDoneText}>✓ You're in</Text>
+              </View>
+            ) : (
+              <GradientButton onPress={() => act("ready-for-next-round")} disabled={busy} style={styles.winnerActionButton}>
+                {busy ? "…" : "I'm in"}
+              </GradientButton>
+            )}
+          </View>
+          <Text style={styles.waitingText}>
+            {iAmWinner
+              ? "You won. Deal when the table's squared up."
+              : `Waiting for ${winnerNames} to deal. Not playing the next hand? Leave before they deal; everyone still seated antes in.`}
+          </Text>
+        </>
       )}
       {isRoundOver && players.length < 6 && (
         <View style={styles.inviteRow}>
@@ -952,36 +969,44 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
 
       {(isInstantWin || isRoundOver) && (
         <>
-          {/* Every player individually antes up or leaves — nobody else
-              decides this for them. Same "everyone explicitly opts in"
-              pattern as the dealer's-card recast screen above, just for
-              the round-over case (see readyForNextRound in rooms.js). */}
+          {/* The winner decides when the next hand deals (see dealNextHand
+              in rooms.js) — everyone else's "I'm in" is informational, not
+              a vote; the winner can deal regardless of who's tapped it. */}
           <View style={styles.playerList}>
-            {players.map((p, i) => (
-              <GlassPanel key={i} style={styles.recastRow}>
-                <View style={styles.recastNameCol}>
-                  <Text style={styles.recastName}>
-                    {p.name}
-                    {i === you ? " (you)" : ""}
-                  </Text>
-                  <NetPill player={p} delta={roundDeltaFor(i)} startingBalance={roomState.startingBalance} />
-                </View>
-                <View style={styles.recastStatusCol}>
-                  <Text style={round.nextRoundReady && round.nextRoundReady[i] ? styles.recastDone : styles.recastPending}>
-                    {round.nextRoundReady && round.nextRoundReady[i] ? "✓ anted up" : p.connected ? "waiting…" : "disconnected"}
-                  </Text>
-                  {!(round.nextRoundReady && round.nextRoundReady[i]) &&
-                    p.connected &&
-                    i !== you &&
-                    round.skipAvailableAt != null &&
-                    now >= round.skipAvailableAt && (
+            {players.map((p, i) => {
+              const isWinnerRow = winnerSet.has(i);
+              return (
+                <GlassPanel key={i} style={styles.recastRow}>
+                  <View style={styles.recastNameCol}>
+                    <Text style={styles.recastName}>
+                      {p.name}
+                      {i === you ? " (you)" : ""}
+                    </Text>
+                    <NetPill player={p} delta={roundDeltaFor(i)} startingBalance={roomState.startingBalance} />
+                  </View>
+                  <View style={styles.recastStatusCol}>
+                    <Text
+                      style={
+                        isWinnerRow || (round.nextRoundReady && round.nextRoundReady[i]) ? styles.recastDone : styles.recastPending
+                      }
+                    >
+                      {isWinnerRow
+                        ? "🃏 deals next"
+                        : round.nextRoundReady && round.nextRoundReady[i]
+                        ? "✓ in"
+                        : p.connected
+                        ? "waiting…"
+                        : "disconnected"}
+                    </Text>
+                    {isWinnerRow && i !== you && round.skipAvailableAt != null && now >= round.skipAvailableAt && (
                       <TouchableOpacity onPress={() => skipStuckPlayer(i)} disabled={busy} activeOpacity={0.7} hitSlop={TOUCH_PAD}>
-                        <Text style={styles.skipLinkText}>⏭ skip</Text>
+                        <Text style={styles.skipLinkText}>⏭ deal for them</Text>
                       </TouchableOpacity>
                     )}
-                </View>
-              </GlassPanel>
-            ))}
+                  </View>
+                </GlassPanel>
+              );
+            })}
           </View>
         </>
       )}
@@ -1125,6 +1150,15 @@ const styles = StyleSheet.create({
   winnerCategory: { color: "#4a2f14", fontSize: 13, marginTop: 4 },
   winnerActionsRow: { flexDirection: "row", width: "100%", gap: 12, marginBottom: 16 },
   winnerActionButton: { flex: 1 },
+  imInDone: {
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.positive,
+    borderRadius: 16,
+    paddingVertical: 15,
+  },
+  imInDoneText: { color: colors.positive, fontWeight: "800", fontSize: 16 },
   inviteRow: { width: "100%", alignItems: "center", marginBottom: 16 },
   turnBanner: { paddingVertical: 10, paddingHorizontal: 14, alignItems: "center" },
   turnBannerTitle: { color: colors.textPrimary, fontWeight: "700", fontSize: 14, textAlign: "center" },

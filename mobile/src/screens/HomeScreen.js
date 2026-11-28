@@ -13,6 +13,7 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getSocket, emitWithAck } from "../socket";
 import { notify } from "../confirm";
+import { loadPaymentHandle, savePaymentHandle } from "../paymentHandle";
 import GradientButton from "../components/GradientButton";
 import Logo from "../components/Logo";
 import InstallPrompt from "../components/InstallPrompt";
@@ -26,6 +27,7 @@ const STORAGE_KEY = "pick-the-pack:home-form";
 export default function HomeScreen({ onEnterRoom }) {
   const [serverUrl, setServerUrl] = useState("https://pick-the-pack-server.onrender.com");
   const [playerName, setPlayerName] = useState("");
+  const [paymentHandle, setPaymentHandle] = useState("");
   const [packAmount, setPackAmount] = useState(5);
   const [joinCode, setJoinCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -50,6 +52,9 @@ export default function HomeScreen({ onEnterRoom }) {
         // ignore corrupt cache
       }
     });
+    loadPaymentHandle().then((saved) => {
+      if (saved) setPaymentHandle(saved);
+    });
   }, []);
 
   // An invite link (see inviteLink.js) opens the web app with ?code=XXXXX —
@@ -72,6 +77,7 @@ export default function HomeScreen({ onEnterRoom }) {
   async function handleCreate() {
     setError("");
     if (!playerName.trim()) return setError("Enter your name first.");
+    if (!paymentHandle.trim()) return setError("Add your Penny Pinch phone number or username first.");
     setBusy(true);
     try {
       const socket = getSocket(serverUrl.trim());
@@ -83,8 +89,9 @@ export default function HomeScreen({ onEnterRoom }) {
       // be lost before that subscription exists. Listening first closes
       // the race entirely.
       const initialRoomState = new Promise((resolve) => socket.once("room-state", resolve));
-      const res = await emitWithAck(socket, "create-room", { playerName, packAmount });
+      const res = await emitWithAck(socket, "create-room", { playerName, packAmount, paymentHandle });
       persist({ serverUrl, playerName });
+      savePaymentHandle(paymentHandle);
       onEnterRoom({ socket, code: res.code, playerName, seatToken: res.seatToken, serverUrl, initialRoomState: await initialRoomState });
     } catch (e) {
       setError(e.message || "Could not create room. Check the server address.");
@@ -96,14 +103,16 @@ export default function HomeScreen({ onEnterRoom }) {
   async function handleJoin() {
     setError("");
     if (!playerName.trim()) return setError("Enter your name first.");
+    if (!paymentHandle.trim()) return setError("Add your Penny Pinch phone number or username first.");
     if (!joinCode.trim()) return setError("Enter a room code.");
     setBusy(true);
     try {
       const socket = getSocket(serverUrl.trim());
       await waitForConnect(socket);
       const initialRoomState = new Promise((resolve) => socket.once("room-state", resolve));
-      const res = await emitWithAck(socket, "join-room", { code: joinCode.trim(), playerName });
+      const res = await emitWithAck(socket, "join-room", { code: joinCode.trim(), playerName, paymentHandle });
       persist({ serverUrl, playerName });
+      savePaymentHandle(paymentHandle);
       onEnterRoom({ socket, code: res.code, playerName, seatToken: res.seatToken, serverUrl, initialRoomState: await initialRoomState });
     } catch (e) {
       const message = e.message || "Could not join room. Check the code and server address.";
@@ -183,6 +192,21 @@ export default function HomeScreen({ onEnterRoom }) {
           placeholderTextColor="#9c8f78"
         />
 
+        <Text style={styles.label}>Your Penny Pinch</Text>
+        <TextInput
+          style={styles.input}
+          value={paymentHandle}
+          onChangeText={setPaymentHandle}
+          maxLength={40}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="Phone number or username"
+          placeholderTextColor="#9c8f78"
+        />
+        {!paymentHandle.trim() && (
+          <Text style={styles.hint}>Required to play, so the rest of the table knows where to pay you.</Text>
+        )}
+
         <Text style={styles.label}>Pack</Text>
         <View style={styles.packRow}>
           {[5, 10].map((amt) => (
@@ -201,7 +225,7 @@ export default function HomeScreen({ onEnterRoom }) {
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
-        <GradientButton onPress={handleCreate} disabled={busy} style={styles.primaryButton}>
+        <GradientButton onPress={handleCreate} disabled={busy || !paymentHandle.trim()} style={styles.primaryButton}>
           {busy ? "Working…" : "Create Room"}
         </GradientButton>
 
@@ -216,7 +240,7 @@ export default function HomeScreen({ onEnterRoom }) {
           placeholder="ABCDE"
           placeholderTextColor="#9c8f78"
         />
-        <GradientButton onPress={handleJoin} disabled={busy} variant="secondary" style={styles.secondaryButton}>
+        <GradientButton onPress={handleJoin} disabled={busy || !paymentHandle.trim()} variant="secondary" style={styles.secondaryButton}>
           {busy ? "Working…" : "Join Room"}
         </GradientButton>
 
