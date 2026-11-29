@@ -77,7 +77,6 @@ export default function HomeScreen({ onEnterRoom }) {
   async function handleCreate() {
     setError("");
     if (!playerName.trim()) return setError("Enter your name first.");
-    if (!paymentHandle.trim()) return setError("Add your Penny Pinch phone number or username first.");
     setBusy(true);
     try {
       const socket = getSocket(serverUrl.trim());
@@ -103,7 +102,6 @@ export default function HomeScreen({ onEnterRoom }) {
   async function handleJoin() {
     setError("");
     if (!playerName.trim()) return setError("Enter your name first.");
-    if (!paymentHandle.trim()) return setError("Add your Penny Pinch phone number or username first.");
     if (!joinCode.trim()) return setError("Enter a room code.");
     setBusy(true);
     try {
@@ -192,7 +190,7 @@ export default function HomeScreen({ onEnterRoom }) {
           placeholderTextColor="#9c8f78"
         />
 
-        <Text style={styles.label}>Your Penny Pinch</Text>
+        <Text style={styles.label}>Your Penny Pinch (optional)</Text>
         <TextInput
           style={styles.input}
           value={paymentHandle}
@@ -204,7 +202,7 @@ export default function HomeScreen({ onEnterRoom }) {
           placeholderTextColor="#9c8f78"
         />
         {!paymentHandle.trim() && (
-          <Text style={styles.hint}>Required to play, so the rest of the table knows where to pay you.</Text>
+          <Text style={styles.hint}>Add it so the rest of the table knows where to pay you — you can also add it later.</Text>
         )}
 
         <Text style={styles.label}>Pack</Text>
@@ -225,7 +223,7 @@ export default function HomeScreen({ onEnterRoom }) {
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
-        <GradientButton onPress={handleCreate} disabled={busy || !paymentHandle.trim()} style={styles.primaryButton}>
+        <GradientButton onPress={handleCreate} disabled={busy} style={styles.primaryButton}>
           {busy ? "Working…" : "Create Room"}
         </GradientButton>
 
@@ -240,7 +238,7 @@ export default function HomeScreen({ onEnterRoom }) {
           placeholder="ABCDE"
           placeholderTextColor="#9c8f78"
         />
-        <GradientButton onPress={handleJoin} disabled={busy || !paymentHandle.trim()} variant="secondary" style={styles.secondaryButton}>
+        <GradientButton onPress={handleJoin} disabled={busy} variant="secondary" style={styles.secondaryButton}>
           {busy ? "Working…" : "Join Room"}
         </GradientButton>
 

@@ -280,8 +280,11 @@ io.on("connection", (socket) => {
     safeHandler(socket, ({ playerName, packAmount, paymentHandle }, ack) => {
       const name = sec.cleanName(playerName);
       if (packAmount !== 5 && packAmount !== 10) throw new Error("Pack must be 5 or 10");
+      // Optional — "" is a perfectly valid handle, meaning the player just
+      // hasn't added one yet (see SettleUpPanel's "hasn't added their
+      // Penny Pinch yet" fallback). cleanPaymentHandle itself still throws
+      // for a genuinely invalid (not just empty) value.
       const handle = sec.cleanPaymentHandle(paymentHandle);
-      if (!handle) throw new Error("Add your Penny Pinch phone number or username to play");
       if (!createLimiter.hit(socket.data.ip)) {
         sec.logSecurity("create-room-limit", { ip: socket.data.ip });
         throw new Error("You've opened a lot of rooms recently — try again in a few minutes");
@@ -303,8 +306,8 @@ io.on("connection", (socket) => {
     "join-room",
     safeHandler(socket, ({ code, playerName, paymentHandle }, ack) => {
       const name = sec.cleanName(playerName);
+      // Optional — see the identical note in create-room above.
       const handle = sec.cleanPaymentHandle(paymentHandle);
-      if (!handle) throw new Error("Add your Penny Pinch phone number or username to play");
       if (!joinLimiter.hit(socket.data.ip)) {
         sec.logSecurity("join-limit", { ip: socket.data.ip });
         throw new Error("Too many attempts — wait a few minutes and try again");

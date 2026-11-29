@@ -31,10 +31,11 @@ export default function SettleUpPanel({ players, you, settlement, busy, onSetHan
     return (p && p.paymentHandle) || "";
   };
   const done = settlement.filter((e) => e.received).length;
-  // A handle is required to join a room at all now (see HomeScreen), so
-  // there's no longer a "just won and still hasn't set one" case worth
-  // auto-opening the editor for — the compact "edit" link is enough.
-  const showHandleEditor = editing;
+  // The handle is optional at join time (see HomeScreen) — the moment it
+  // actually matters is winning a hand with nobody to pay you yet, so
+  // that's when the editor opens itself instead of waiting for "edit".
+  const iAmOwed = settlement.some((e) => e.to === me?.name);
+  const showHandleEditor = editing || (!myHandle && iAmOwed);
 
   async function save() {
     const ok = await onSetHandle(draft.trim());
