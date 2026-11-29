@@ -75,6 +75,21 @@ function AmbientGlow() {
   );
 }
 
+/**
+ * Mid-hand updates from the server leave out the activity log and round
+ * history to save bandwidth (they only change between hands, and are only
+ * shown between hands) — keep the copies we already have for this room.
+ * Every lobby / round-over update carries them in full again.
+ */
+function mergeRoomState(prev, next) {
+  const sameRoom = prev && prev.code === next.code;
+  return {
+    ...next,
+    log: next.log !== undefined ? next.log : sameRoom ? prev.log : [],
+    history: next.history !== undefined ? next.history : sameRoom ? prev.history : [],
+  };
+}
+
 export default function App() {
   // Gates the whole app behind an explicit tap on first load each launch —
   // nothing else (HomeScreen, a session, sockets) mounts until this is
@@ -102,7 +117,7 @@ export default function App() {
     const { socket, code, playerName, seatToken } = session;
 
     function onRoomState(state) {
-      setRoomState(state);
+      setRoomState((prev) => mergeRoomState(prev, state));
     }
     function onGameError(payload) {
       // Surfaced via console for now; screens show their own inline errors

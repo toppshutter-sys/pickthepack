@@ -65,6 +65,13 @@ const STARTING_BALANCE = 50;
 // enough that a genuinely AFK player doesn't stall the room indefinitely.
 const STUCK_GRACE_MS = 30000;
 
+// How long a DISCONNECTED player's turn (a flip or a target placement) is
+// held before the server makes their forced move for them — see
+// autoSkipDisconnected. Shorter than STUCK_GRACE_MS because a player who's
+// dropped off entirely can't be "just thinking", but long enough to ride
+// out a quick reconnect (the app rejoins its seat automatically).
+const AUTO_SKIP_DISCONNECTED_MS = 10000;
+
 function makeRoomCode() {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I ambiguity
   let code = "";
@@ -372,15 +379,22 @@ class RoomManager {
     return removed;
   }
 
-  findRoomBySocket(socketId) {
+  findRoomBySocket(socketId, hintCode) {
+    // index.js remembers which room each socket sat down in, so the usual
+    // case is one lookup instead of a scan over every room on the server
+    // (which adds up when thousands of sockets drop at once after a blip).
+    if (hintCode) {
+      const hinted = this.rooms.get(hintCode);
+      if (hinted && hinted.players.some((p) => p.id === socketId)) return hinted;
+    }
     for (const room of this.rooms.values()) {
       if (room.players.some((p) => p.id === socketId)) return room;
     }
     return null;
   }
 
-  markDisconnected(socketId) {
-    const room = this.findRoomBySocket(socketId);
+  markDisconnected(socketId, hintCode) {
+    const room = this.findRoomBySocket(socketId, hintCode);
     if (!room) return { room: null, booted: [] };
     const player = room.players.find((p) => p.id === socketId);
     if (player) {
@@ -908,6 +922,83 @@ class RoomManager {
   }
 
   /**
+   * Makes the move a stuck player at seat `targetIdx` is holding the
+   * round-active table up on — placing their target, knocking in a card
+   * they're forced to knock, or flipping the deck — through their own seat,
+   * exactly as they'd do it themselves. `byWhom` is the name of the player
+   * who tapped Skip, or null when the server does it for a disconnected
+   * player (see autoSkipDisconnected) — only the log line differs.
+   * Returns the room, or null if that seat isn't actually blocking anything.
+   */
+  _actForStuckTurn(room, targetIdx, byWhom) {
+    const target = room.players[targetIdx];
+    if (!target || !room.round) return null;
+    const why = byWhom ? `${target.name} was taking too long, so ${byWhom}` : `${target.name} is disconnected, so the game`;
+    const placementPending = room.round.pendingPlacement !== null && room.round.pendingPlacement !== undefined;
+    if (placementPending && room.round.pendingPlacement === targetIdx) {
+      const hand = room.round.hands[targetIdx] || [];
+      if (hand.length === 0) return null;
+      this.addLog(room, `${why} placed a target card for them.`);
+      return this.placeTarget(room.code, target.id, hand[0].id);
+    }
+    if (!placementPending && room.round.turnIndex === targetIdx) {
+      // A stuck player holding a card that matches the target can't be
+      // flipped for — flipFromDeck refuses ("you must knock") — and if
+      // nobody else has a match the table would be frozen for good (and
+      // nobody can leave mid-round). Knock their matching card for them
+      // instead, the same move they'd be forced to make themselves.
+      const match = room.round.faceUpCard
+        ? engine.findMandatoryKnock(room.round.hands[targetIdx] || [], room.round.faceUpCard.rank)
+        : null;
+      if (match) {
+        this.addLog(room, `${why} knocked in their matching ${match.rank} for them.`);
+        const after = engine.attemptKnock(room.round, targetIdx, match.id);
+        return this._applyTurnResult(room, target, after);
+      }
+      this.addLog(room, `${why} flipped the deck for them.`);
+      // The player has already been quiet longer than FLIP_COOLDOWN_MS —
+      // tapDeck's own cooldown check would otherwise still block this if
+      // nobody's flipped yet this round (lastFlipAt resets every round).
+      room.lastFlipAt = 0;
+      return this.tapDeck(room.code, target.id);
+    }
+    return null;
+  }
+
+  /**
+   * Keeps hands moving when the player holding them up has DISCONNECTED
+   * (closed the app, lost signal): after AUTO_SKIP_DISCONNECTED_MS the
+   * server makes their forced move for them — no one has to wait out the
+   * 30 s grace and tap Skip on every one of their turns. Only touches
+   * round-active tables (recasts already auto-resolve without disconnected
+   * players; dealing the next hand stays the table's own decision via
+   * Skip). Called on a timer from index.js; returns the rooms it changed
+   * so the caller can broadcast them.
+   */
+  autoSkipDisconnected(now = Date.now()) {
+    const changed = [];
+    for (const room of this.rooms.values()) {
+      if (room.status !== "round-active" || !room.round) continue;
+      const pending = room.round.pendingPlacement;
+      const idx = pending !== null && pending !== undefined ? pending : room.round.turnIndex;
+      const blocker = room.players[idx];
+      if (!blocker || blocker.connected) continue;
+      // Measured from whichever came later — the last move at the table or
+      // the moment they dropped — so a brief signal blip that reconnects
+      // within the window never costs anyone their turn.
+      const quietSince = Math.max(room.waitingSince || 0, blocker.disconnectedAt || 0);
+      if (now - quietSince < AUTO_SKIP_DISCONNECTED_MS) continue;
+      try {
+        if (this._actForStuckTurn(room, idx, null)) changed.push(room);
+      } catch (err) {
+        // Never let one odd room stop the sweep for every other room.
+        room.waitingSince = now;
+      }
+    }
+    return changed;
+  }
+
+  /**
    * Any other seated player may force-resolve whoever's currently blocking
    * progress — their flip-turn, their pending target placement, or an
    * unconfirmed recast/next-round ante — once the room's gone quiet for
@@ -947,23 +1038,9 @@ class RoomManager {
     // one of these that can itself boot someone (an ante they can no
     // longer cover), so the other branches just report none.
     if (room.status === "round-active" && room.round) {
-      const placementPending = room.round.pendingPlacement !== null && room.round.pendingPlacement !== undefined;
-      if (placementPending && room.round.pendingPlacement === targetIdx) {
-        const hand = room.round.hands[targetIdx] || [];
-        if (hand.length === 0) throw notStuck();
-        this.addLog(room, `${target.name} was taking too long, so ${requester.name} placed a target card for them.`);
-        return { room: this.placeTarget(code, target.id, hand[0].id), booted: [] };
-      }
-      if (!placementPending && room.round.turnIndex === targetIdx) {
-        this.addLog(room, `${target.name} was taking too long, so ${requester.name} flipped the deck for them.`);
-        // Already waited out STUCK_GRACE_MS (30s), far longer than
-        // FLIP_COOLDOWN_MS (1s) — tapDeck's own cooldown check would
-        // otherwise still block this if nobody's flipped yet this round
-        // (lastFlipAt resets fresh at the start of every round).
-        room.lastFlipAt = 0;
-        return { room: this.tapDeck(code, target.id), booted: [] };
-      }
-      throw notStuck();
+      const acted = this._actForStuckTurn(room, targetIdx, requester.name);
+      if (!acted) throw notStuck();
+      return { room: acted, booted: [] };
     }
     if (room.status === "awaiting-recast") {
       if (!target.connected || room.recastReady.has(target.id)) throw notStuck();
@@ -990,11 +1067,11 @@ class RoomManager {
    * instant it's dealt, so every hand is revealed right away for that
    * outcome; a matching-phase round reveals all hands once it ends.
    */
-  toPlayerState(room, viewerSocketId) {
+  toPlayerState(room, viewerSocketId, { slim = false } = {}) {
     const viewerIndex = room.players.findIndex((p) => p.id === viewerSocketId);
     const revealAll = !room.round || room.round.phase === "instant-win" || room.status === "round-over";
 
-    return {
+    const state = {
       code: room.code,
       packAmount: room.packAmount,
       startingBalance: STARTING_BALANCE,
@@ -1060,14 +1137,30 @@ class RoomManager {
       history: room.history,
       settlement: room.settlement || [],
     };
+    // Bandwidth: the log and round history were ~80% of every update late
+    // in a game night, resent on every single tap. The client only shows
+    // them between hands (lobby / round-over), and history can only change
+    // when a hand ends — so mid-hand broadcasts leave both out and the
+    // client keeps what it already has (see mergeRoomState in App.js).
+    // Every lobby / round-over / recast update still carries them in full,
+    // so a missed message can never leave a client permanently stale.
+    if (slim && state.status === "round-active") {
+      state.logTail = state.log.slice(-1);
+      delete state.log;
+      delete state.history;
+    }
+    return state;
   }
 
   /** Broadcast helper: emits a personalized 'room-state' to every connected player in the room. */
   broadcastState(room, io) {
     for (const p of room.players) {
-      io.to(p.id).emit("room-state", this.toPlayerState(room, p.id));
+      // Nobody to deliver to while they're disconnected — they get a full
+      // state again the moment they rejoin.
+      if (!p.connected) continue;
+      io.to(p.id).emit("room-state", this.toPlayerState(room, p.id, { slim: true }));
     }
   }
 }
 
-module.exports = { RoomManager, makeRoomCode, FLIP_COOLDOWN_MS, KNOCK_COOLDOWN_MS, HISTORY_LIMIT, STARTING_BALANCE, STUCK_GRACE_MS };
+module.exports = { RoomManager, makeRoomCode, FLIP_COOLDOWN_MS, KNOCK_COOLDOWN_MS, HISTORY_LIMIT, STARTING_BALANCE, STUCK_GRACE_MS, AUTO_SKIP_DISCONNECTED_MS };

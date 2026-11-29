@@ -237,7 +237,9 @@ async function playOneRound(alice, bob, code, packAmount, rooms) {
     checkHandPrivacyDuringMatching(aliceState, aliceState.you);
     checkHandPrivacyDuringMatching(bobState, bobState.you);
 
-    const latestLog = aliceState.log.length ? aliceState.log[aliceState.log.length - 1].message : "";
+    // Mid-hand broadcasts carry only the newest log line (logTail).
+    const tail = aliceState.logTail || aliceState.log || [];
+    const latestLog = tail.length ? tail[tail.length - 1].message : "";
     if (/deck flipped a new target/.test(latestLog)) deckRefillOnOneCardCount++;
 
     // A knock that leaves 2+ cards no longer draws from the deck — the

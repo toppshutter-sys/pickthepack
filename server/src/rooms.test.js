@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { RoomManager, FLIP_COOLDOWN_MS, KNOCK_COOLDOWN_MS, HISTORY_LIMIT, STARTING_BALANCE, STUCK_GRACE_MS } = require("./rooms");
+const { RoomManager, FLIP_COOLDOWN_MS, KNOCK_COOLDOWN_MS, HISTORY_LIMIT, STARTING_BALANCE, STUCK_GRACE_MS, AUTO_SKIP_DISCONNECTED_MS } = require("./rooms");
 const engine = require("./gameEngine");
 const { findMandatoryKnock } = engine;
 const c = engine.makeCard;
@@ -1073,6 +1073,25 @@ test("skipStuckPlayer: force-flips the deck on behalf of a stuck flip-turn playe
   );
 });
 
+test("skipStuckPlayer: a stuck flip-turn player holding a match gets knocked for, not frozen", () => {
+  // Found by the load test: flipping for someone who holds a matching card
+  // throws "you must knock", so the table could never get past them — and
+  // nobody can leave mid-round, so the whole room was stuck for good.
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  let r;
+  do {
+    r = rooms.startRound(room.code);
+  } while (r.status !== "round-active" || !findMandatoryKnock(r.round.hands[r.round.turnIndex], r.round.faceUpCard.rank));
+  const turnIdx = r.round.turnIndex;
+  const otherIdx = (turnIdx + 1) % 3;
+  const handBefore = r.round.hands[turnIdx].length;
+  rooms.markDisconnected(`s${turnIdx}`);
+  room.waitingSince = Date.now() - (STUCK_GRACE_MS + 100);
+  const { room: after } = rooms.skipStuckPlayer(room.code, `s${otherIdx}`, turnIdx);
+  assert.ok(after.round.hands[turnIdx].length < handBefore, "their matching card was knocked in on their behalf");
+  assert.ok(after.log.some((e) => e.message.includes("was taking too long") && e.message.includes("knocked in")));
+});
+
 test("skipStuckPlayer: throws when the targeted player isn't actually blocking anything", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
   const r = forceRoundActive(rooms, room);
@@ -1351,4 +1370,125 @@ test("pendingNoticesForPayee: re-notifies only unpaid debtors of that winner, on
 
   room.status = "round-active";
   assert.deepEqual(rooms.pendingNoticesForPayee(room, dealer.name), []);
+});
+
+// ---------------------------------------------------------------- load-test follow-ups
+
+function fakeIo() {
+  const sent = [];
+  return {
+    sent,
+    to(id) {
+      return { emit: (event, payload) => sent.push({ id, event, payload }) };
+    },
+  };
+}
+
+test("broadcastState: mid-hand updates leave out log and history (bandwidth), keeping only the newest log line", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  rooms._addHistoryEntry(room, { winners: ["Ann"], potAmount: 15, method: "Same-Suit (Flush)" });
+  forceRoundActive(rooms, room);
+  const io = fakeIo();
+  rooms.broadcastState(room, io);
+  assert.equal(io.sent.length, 3);
+  for (const { payload } of io.sent) {
+    assert.equal(payload.status, "round-active");
+    assert.equal(payload.history, undefined);
+    assert.equal(payload.log, undefined);
+    assert.equal(payload.logTail.length, 1);
+    assert.deepEqual(payload.logTail[0], room.log[room.log.length - 1]);
+  }
+});
+
+test("broadcastState: lobby and round-over updates still carry the full log and history", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo"]);
+  rooms._addHistoryEntry(room, { winners: ["Ann"], potAmount: 10, method: "Same-Suit (Flush)" });
+  rooms.addLog(room, "hello");
+  const io = fakeIo();
+  rooms.broadcastState(room, io); // lobby
+  room.status = "round-over";
+  rooms.broadcastState(room, io);
+  for (const { payload } of io.sent) {
+    assert.equal(payload.history.length, 1);
+    assert.ok(payload.log.length >= 1);
+    assert.equal(payload.logTail, undefined);
+  }
+});
+
+test("broadcastState: skips disconnected players", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  rooms.markDisconnected("s1");
+  const io = fakeIo();
+  rooms.broadcastState(room, io);
+  assert.deepEqual(io.sent.map((m) => m.id).sort(), ["s0", "s2"]);
+});
+
+test("toPlayerState: still returns the full state when called directly", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  forceRoundActive(rooms, room);
+  const state = rooms.toPlayerState(room, "s0");
+  assert.ok(Array.isArray(state.log));
+  assert.ok(Array.isArray(state.history));
+});
+
+test("autoSkipDisconnected: plays a disconnected flip-turn player's move once the wait is over", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  forceRoundActive(rooms, room);
+  const turnIdx = room.round.turnIndex;
+  rooms.markDisconnected(`s${turnIdx}`);
+  const droppedAt = room.players[turnIdx].disconnectedAt;
+
+  assert.deepEqual(rooms.autoSkipDisconnected(droppedAt + AUTO_SKIP_DISCONNECTED_MS - 1), [], "not before the wait is over");
+  assert.equal(room.round.turnIndex, turnIdx);
+
+  const changed = rooms.autoSkipDisconnected(droppedAt + AUTO_SKIP_DISCONNECTED_MS + 1);
+  assert.deepEqual(changed, [room]);
+  assert.ok(room.log.some((e) => e.message.includes("is disconnected, so the game")));
+  assert.ok(room.round.turnIndex !== turnIdx || room.status !== "round-active", "the table moved on");
+});
+
+test("autoSkipDisconnected: also covers a disconnected player holding a forced knock", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  let r;
+  do {
+    r = rooms.startRound(room.code);
+  } while (r.status !== "round-active" || !findMandatoryKnock(r.round.hands[r.round.turnIndex], r.round.faceUpCard.rank));
+  const turnIdx = room.round.turnIndex;
+  const before = room.round.hands[turnIdx].length;
+  rooms.markDisconnected(`s${turnIdx}`);
+  rooms.autoSkipDisconnected(Date.now() + AUTO_SKIP_DISCONNECTED_MS + 1);
+  assert.ok(room.round.hands[turnIdx].length < before || room.status === "round-over");
+});
+
+test("autoSkipDisconnected: never acts for a connected player, or after they reconnect", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  forceRoundActive(rooms, room);
+  const turnIdx = room.round.turnIndex;
+  const later = Date.now() + 10 * AUTO_SKIP_DISCONNECTED_MS;
+  assert.deepEqual(rooms.autoSkipDisconnected(later), [], "connected player: left alone, however long they think");
+
+  rooms.markDisconnected(`s${turnIdx}`);
+  const token = room.players[turnIdx].seatToken;
+  rooms.rejoinRoom({ code: room.code, socketId: "s-new", playerName: room.players[turnIdx].name, seatToken: token });
+  assert.deepEqual(rooms.autoSkipDisconnected(later), [], "reconnected in time: their turn is theirs");
+});
+
+test("autoSkipDisconnected: plays a disconnected player's pending target placement", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
+  forceRoundActive(rooms, room);
+  // Put seat 1 on the hook to place a target, then drop them.
+  room.round = { ...room.round, pendingPlacement: 1, faceUpCard: null };
+  rooms.markDisconnected("s1");
+  rooms.autoSkipDisconnected(Date.now() + AUTO_SKIP_DISCONNECTED_MS + 1);
+  assert.equal(room.round.pendingPlacement ?? null, null, "the placement was made for them");
+  assert.ok(room.round.faceUpCard, "a new target is on the table");
+});
+
+test("findRoomBySocket: uses the room hint, and still falls back to a full search", () => {
+  const { rooms, room } = seatRoom(["Ann", "Bo"]);
+  const other = rooms.createRoom({ hostSocketId: "x0", hostName: "Zed", packAmount: 5, paymentHandle: "z" });
+  assert.equal(rooms.findRoomBySocket("s1", room.code), room);
+  assert.equal(rooms.findRoomBySocket("x0", room.code), other, "wrong hint falls back");
+  assert.equal(rooms.findRoomBySocket("s1"), room);
+  assert.equal(rooms.findRoomBySocket("nobody", room.code), null);
 });

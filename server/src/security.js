@@ -146,19 +146,33 @@ class WindowLimiter {
   }
 }
 
+/** A positive whole number from an environment variable, or the default. */
+function envInt(name, fallback) {
+  const n = Number(process.env[name]);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
+// Every limit below can be changed on Render (Environment tab) without a
+// code change — e.g. raise MAX_ROOMS after moving to a bigger instance.
 const LIMITS = {
   // Any socket event. Fast tapping in a real game is a few per second.
   eventsPerSocket: { limit: 30, windowMs: 5_000 },
   // A socket that keeps hammering after being told to slow down is cut off.
   rejectionsBeforeDisconnect: 50,
-  // New rooms per IP (friends on one wifi share an IP, so not too tight).
-  createsPerIp: { limit: 10, windowMs: 10 * 60_000 },
+  // The per-IP limits are deliberately roomy: everyone on the same wifi —
+  // and often everyone on the same mobile carrier, behind carrier NAT —
+  // shares one public IP. Room codes come from 32^5 ≈ 33 million
+  // possibilities, so even the higher join limit makes guessing a code
+  // hopeless.
+  // New rooms per IP.
+  createsPerIp: { limit: envInt("CREATES_PER_IP", 30), windowMs: 10 * 60_000 },
   // Join / rejoin attempts per IP — stops guessing room codes or seat tokens.
-  joinsPerIp: { limit: 40, windowMs: 10 * 60_000 },
+  joinsPerIp: { limit: envInt("JOINS_PER_IP", 150), windowMs: 10 * 60_000 },
   // Simultaneous connections per IP.
-  connectionsPerIp: 30,
-  // Rooms on the whole server at once.
-  maxRooms: 500,
+  connectionsPerIp: envInt("CONNECTIONS_PER_IP", 100),
+  // Rooms on the whole server at once. ~500 rooms is ~2,000 players and
+  // fits comfortably in a 512 MB instance (load test: ~320 MB at 500 rooms).
+  maxRooms: envInt("MAX_ROOMS", 500),
   // Rooms where everyone has been disconnected this long are deleted.
   abandonedRoomMs: 30 * 60_000,
 };

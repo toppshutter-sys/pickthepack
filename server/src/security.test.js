@@ -130,3 +130,23 @@ test("cleanPaymentHandle: accepts phones/usernames, rejects junk", () => {
   assert.throws(() => sec.cleanPaymentHandle("x".repeat(41)), /under 40/);
   assert.throws(() => sec.cleanPaymentHandle(42), /phone number or username/);
 });
+
+test("LIMITS: can be overridden with environment variables", () => {
+  const { execFileSync } = require("node:child_process");
+  const out = execFileSync(process.execPath, ["-e", "const s=require('./src/security');console.log(JSON.stringify([s.LIMITS.maxRooms,s.LIMITS.connectionsPerIp,s.LIMITS.joinsPerIp.limit,s.LIMITS.createsPerIp.limit]))"], {
+    cwd: require("node:path").join(__dirname, ".."),
+    env: { ...process.env, MAX_ROOMS: "2000", CONNECTIONS_PER_IP: "7", JOINS_PER_IP: "8", CREATES_PER_IP: "9" },
+  });
+  assert.deepEqual(JSON.parse(out), [2000, 7, 8, 9]);
+  const defaults = require("./security").LIMITS;
+  assert.equal(defaults.maxRooms, 500);
+});
+
+test("LIMITS: ignores junk environment values", () => {
+  const { execFileSync } = require("node:child_process");
+  const out = execFileSync(process.execPath, ["-e", "console.log(require('./src/security').LIMITS.maxRooms)"], {
+    cwd: require("node:path").join(__dirname, ".."),
+    env: { ...process.env, MAX_ROOMS: "lots" },
+  });
+  assert.equal(String(out).trim(), "500");
+});

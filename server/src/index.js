@@ -147,6 +147,17 @@ setInterval(() => {
   if (removed > 0) console.log(`Removed ${removed} abandoned room(s); ${rooms.rooms.size} active.`);
 }, 60_000).unref();
 
+// Keeps hands moving when the player whose turn it is has disconnected:
+// after a short wait the server makes their forced move for them (see
+// autoSkipDisconnected in rooms.js). Checked every 2 s — cheap, it only
+// looks at round-active tables.
+setInterval(() => {
+  for (const room of rooms.autoSkipDisconnected()) {
+    rooms.broadcastState(room, io);
+    notifyAfterAction(room);
+  }
+}, 2_000).unref();
+
 // Caps simultaneous connections per IP before any event handler runs.
 io.use((socket, next) => {
   const ip = sec.clientIp(socket);
@@ -282,6 +293,7 @@ io.on("connection", (socket) => {
 
       const room = rooms.createRoom({ hostSocketId: socket.id, hostName: name, packAmount, paymentHandle: handle });
       socket.join(room.code);
+      socket.data.roomCode = room.code;
       ack({ ok: true, code: room.code, seatToken: rooms.seatTokenFor(room, socket.id) });
       rooms.broadcastState(room, io);
     }, "create-room")
@@ -299,6 +311,7 @@ io.on("connection", (socket) => {
       }
       const room = rooms.joinRoom({ code: sec.cleanCode(code), socketId: socket.id, playerName: name, paymentHandle: handle });
       socket.join(room.code);
+      socket.data.roomCode = room.code;
       ack({ ok: true, code: room.code, seatToken: rooms.seatTokenFor(room, socket.id) });
       rooms.broadcastState(room, io);
     }, "join-room")
@@ -328,6 +341,7 @@ io.on("connection", (socket) => {
         throw err;
       }
       socket.join(room.code);
+      socket.data.roomCode = room.code;
       ack({ ok: true });
       rooms.broadcastState(room, io);
     }, "rejoin-room")
@@ -339,6 +353,7 @@ io.on("connection", (socket) => {
       const roomCode = sec.cleanCode(code);
       const room = rooms.leaveRoom(roomCode, socket.id);
       socket.leave(roomCode);
+      if (socket.data.roomCode === roomCode) socket.data.roomCode = null;
       ack({ ok: true });
       if (room) rooms.broadcastState(room, io);
     }, "leave-room")
@@ -553,7 +568,7 @@ io.on("connection", (socket) => {
 
   socket.on("disconnect", () => {
     eventLimiter.hits.delete(socket.id);
-    const { room, booted } = rooms.markDisconnected(socket.id);
+    const { room, booted } = rooms.markDisconnected(socket.id, socket.data.roomCode);
     for (const b of booted) {
       io.to(b.socketId).emit("booted", { reason: "Your balance can't cover this room's ante anymore." });
     }
