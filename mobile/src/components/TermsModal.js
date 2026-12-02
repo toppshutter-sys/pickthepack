@@ -77,7 +77,7 @@ export default function TermsModal({ visible, onClose }) {
                 notifications, your browser's push address is stored with your seat so we can
                 alert you (when it's your turn, and with what you owe and the winner's Penny Pinch
                 handle after a hand), and is dropped when you turn notifications off or the room ends. If
-                you add a Penny Pinch phone number or username (optional), it's shown to the other
+                you add a Penny Pinch username or email (optional), it's shown to the other
                 players at your table and kept in memory with your seat until the room ends. Your
                 device may store small preferences (like sound on/off, the name you last played under and your Penny Pinch handle)
                 locally. We don't use analytics, ad trackers or session recording.

@@ -195,10 +195,12 @@ export default function HomeScreen({ onEnterRoom }) {
           style={styles.input}
           value={paymentHandle}
           onChangeText={setPaymentHandle}
-          maxLength={40}
+          maxLength={100}
           autoCapitalize="none"
           autoCorrect={false}
-          placeholder="Phone number or username"
+          keyboardType="email-address"
+          textContentType="username"
+          placeholder="Penny Pinch username or email"
           placeholderTextColor="#9c8f78"
         />
         {!paymentHandle.trim() && (

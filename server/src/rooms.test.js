@@ -1317,9 +1317,9 @@ test("createRoom/joinRoom: the payment handle passed in at seating is stored and
 
 test("setPaymentHandle: shown to the table via toPlayerState", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
-  rooms.setPaymentHandle(room.code, "s0", "758-555-0101");
+  rooms.setPaymentHandle(room.code, "s0", "ann.lc");
   const state = rooms.toPlayerState(room, "s1");
-  assert.equal(state.players[0].paymentHandle, "758-555-0101");
+  assert.equal(state.players[0].paymentHandle, "ann.lc");
   assert.equal(state.players[1].paymentHandle, "Bo-pp", "Bo's own handle (set at seating) is untouched");
   assert.ok(Array.isArray(state.settlement));
 });

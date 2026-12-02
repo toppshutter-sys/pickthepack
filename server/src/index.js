@@ -504,7 +504,7 @@ io.on("connection", (socket) => {
     }, "skip-stuck-player")
   );
 
-  // A player's own Penny Pinch handle (phone or username), shown to
+  // A player's own Penny Pinch username or email, shown to
   // whoever owes them on the settle-up checklist. "" clears it.
   socket.on(
     "set-payment-handle",

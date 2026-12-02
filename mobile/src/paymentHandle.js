@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const STORAGE_KEY = "pick-the-pack:penny-pinch-handle";
 
-// The player's own Penny Pinch phone number or username, remembered on
+// The player's own Penny Pinch username or email, remembered on
 // this device so they don't retype it every game night. Sent to the
 // server only to show on the settle-up checklist to whoever owes them.
 

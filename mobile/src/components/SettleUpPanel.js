@@ -69,10 +69,12 @@ export default function SettleUpPanel({ players, you, settlement, busy, onSetHan
               style={styles.input}
               value={draft}
               onChangeText={setDraft}
-              maxLength={40}
+              maxLength={100}
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder="Phone number or username"
+              keyboardType="email-address"
+              textContentType="username"
+              placeholder="Penny Pinch username or email"
               placeholderTextColor="#9c8f78"
             />
             <TouchableOpacity onPress={save} disabled={busy} style={styles.saveButton} activeOpacity={0.8}>

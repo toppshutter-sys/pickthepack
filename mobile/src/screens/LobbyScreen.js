@@ -175,10 +175,12 @@ function PaymentHandleModal({ visible, draft, onChangeDraft, onSave, onClose }) 
               style={styles.modalInput}
               value={draft}
               onChangeText={onChangeDraft}
-              maxLength={40}
+              maxLength={100}
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder="Phone number or username"
+              keyboardType="email-address"
+              textContentType="username"
+              placeholder="Penny Pinch username or email"
               placeholderTextColor="#9c8f78"
             />
             <GradientButton onPress={onSave} disabled={!draft.trim()} style={styles.modalSaveButton}>

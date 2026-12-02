@@ -59,17 +59,20 @@ function cleanSeatIndex(raw) {
   return raw;
 }
 
-const PAYMENT_HANDLE_MAX = 40;
-// Phone numbers and usernames: letters, digits, spaces and a little punctuation.
-const PAYMENT_HANDLE_RE = /^[\p{L}\p{N} .@_+\-()]*$/u;
+// Penny Pinch sends money to a username or an email address.
+const PAYMENT_HANDLE_MAX = 100;
+const PAYMENT_HANDLE_RE = /^[\p{L}\p{N}._+\-@]*$/u;
+const EMAIL_RE = /^[^@]+@[^@]+\.[^@.]+$/;
 
-/** A player's own Penny Pinch handle (phone or username). "" clears it. */
+/** A player's own Penny Pinch username or email. "" clears it. */
 function cleanPaymentHandle(raw) {
   if (raw === undefined || raw === null) return "";
-  if (typeof raw !== "string") throw new Error("Enter a phone number or username");
-  const handle = raw.replace(/[\p{C}]/gu, "").replace(/\s+/g, " ").trim();
+  if (typeof raw !== "string") throw new Error("Enter your Penny Pinch username or email");
+  const handle = raw.replace(/[\p{C}]/gu, "").trim();
+  if (/\s/.test(handle)) throw new Error("Usernames and emails can't contain spaces");
   if ([...handle].length > PAYMENT_HANDLE_MAX) throw new Error(`Keep it under ${PAYMENT_HANDLE_MAX} characters`);
-  if (!PAYMENT_HANDLE_RE.test(handle)) throw new Error("Use only letters, numbers, spaces and + - . @ _ ( )");
+  if (!PAYMENT_HANDLE_RE.test(handle)) throw new Error("Use only letters, numbers and . _ + - @");
+  if (handle.includes("@") && !EMAIL_RE.test(handle)) throw new Error("That email doesn't look right");
   return handle;
 }
 

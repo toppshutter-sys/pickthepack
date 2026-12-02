@@ -649,7 +649,7 @@ class RoomManager {
 
   /**
    * Sets (or clears, with "") the Penny Pinch handle shown to whoever owes
-   * this player — a phone number or username the player typed themselves.
+   * this player — their Penny Pinch username or email, typed by the player themselves.
    * The app never contacts Penny Pinch or checks the handle; it's shown so
    * others know where to send money in the Penny Pinch app.
    */
