@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from "react-native";
 import * as Clipboard from "expo-clipboard";
+import Card from "./Card";
 import { colors } from "../theme";
 
 const TOUCH_PAD = { top: 10, bottom: 10, left: 10, right: 10 };
@@ -15,7 +16,8 @@ function money(n) {
  * anything. It gathers everything about the hand that just ended in one
  * place:
  *
- *   - who won and how (replaces the old "Winner!" banner)
+ *   - who won and how (replaces the old "Winner!" banner), with the
+ *     winning cards face up for everyone to see
  *   - the winner's Penny Pinch (tap to copy), or your own if you won
  *   - what you owe ("I've paid"), or who owes you ("Got it")
  *   - the next-hand controls: Leave, and Deal next hand (winner) or
@@ -112,6 +114,22 @@ export default function SquareUpCard({ players, you, settlement, busy, onMark, o
             <Text style={styles.chevron}>▴</Text>
           </TouchableOpacity>
         </View>
+
+        {/* The winning cards, face up for the whole table (each winner's on a split pot). */}
+        {nextHand && nextHand.winningHands && nextHand.winningHands.some((w) => w.cards.length > 0) && (
+          <View style={styles.winningWrap}>
+            {nextHand.winningHands.map((w) => (
+              <View key={w.name} style={styles.winningHand}>
+                {nextHand.winningHands.length > 1 && <Text style={styles.winningName}>{w.name}</Text>}
+                <View style={styles.winningCards}>
+                  {w.cards.map((c, i) => (
+                    <Card key={c ? c.id || i : i} card={c} size="small" index={i} />
+                  ))}
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
 
         {showPayments && (
           <>
@@ -232,7 +250,7 @@ export default function SquareUpCard({ players, you, settlement, busy, onMark, o
         <Text style={styles.footer}>
           {[
             summary,
-            nextHand ? (nextHand.iAmWinner ? "Deal when the table's ready" : `${winnerNames} deals next · leave first to sit out`) : null,
+            nextHand ? (nextHand.iAmWinner ? "Deal when the table's ready" : `${winnerNames} ${(nextHand.winningHands || []).length > 1 ? "deal" : "deals"} next · leave first to sit out`) : null,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -263,6 +281,10 @@ const styles = StyleSheet.create({
   title: { color: colors.sunGold, fontSize: 16, fontWeight: "800" },
   subtitle: { color: colors.textSecondary, fontSize: 12.5, marginTop: 1 },
   chevron: { color: colors.textMuted, fontSize: 14, fontWeight: "800", paddingLeft: 8 },
+  winningWrap: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 14, paddingVertical: 8 },
+  winningHand: { alignItems: "center" },
+  winningName: { color: colors.textSecondary, fontSize: 12, fontWeight: "700", marginBottom: 4 },
+  winningCards: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 6 },
   handleRow: { paddingVertical: 3 },
   handleLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.4 },
   handle: { color: colors.textPrimary, fontSize: 15, fontWeight: "700", marginTop: 1 },
