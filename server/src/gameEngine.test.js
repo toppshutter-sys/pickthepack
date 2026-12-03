@@ -486,6 +486,11 @@ test("playMatchingTurn: matching the last active card wins and empties the hand"
   // The mandatory match is the K of spades (matches the K of diamonds
   // target) — the remaining 4-4 pair is a settled pair, not knocked.
   assert.deepEqual(next.matchedCards[0].map((c) => c.id), ["K-spades"], "the winning card is tracked even though the hand itself is now empty");
+  assert.deepEqual(
+    { card: next.winningMatch.card.id, target: next.winningMatch.target.id },
+    { card: "K-spades", target: "K-diamonds" },
+    "the final winning match records the winner's card and the table card it matched"
+  );
 });
 
 test("attemptKnock: matchedCards accumulates across a chained knock (1-card refill matching again), ending in a win", () => {
@@ -506,6 +511,11 @@ test("attemptKnock: matchedCards accumulates across a chained knock (1-card refi
     next.matchedCards[0].map((c) => c.id),
     ["4-hearts", "7-clubs"],
     "both knocked cards are tracked in the order they were matched, not just the last one"
+  );
+  assert.deepEqual(
+    { card: next.winningMatch.card.id, target: next.winningMatch.target.id },
+    { card: "7-clubs", target: "7-diamonds" },
+    "only the LAST match, the one that won it, is the winning match"
   );
 });
 

@@ -17,7 +17,9 @@ function money(n) {
  * place:
  *
  *   - who won and how (replaces the old "Winner!" banner), with the
- *     winning cards face up for everyone to see
+ *     winning cards face up for everyone to see: the dealt hand for an
+ *     instant win, or only the final winning match (the winner's card
+ *     next to the table card it matched) for a match-out win
  *   - the winner's Penny Pinch (tap to copy), or your own if you won
  *   - what you owe ("I've paid"), or who owes you ("Got it")
  *   - the next-hand controls: Leave, and Deal next hand (winner) or
@@ -118,7 +120,20 @@ export default function SquareUpCard({ players, you, settlement, busy, onMark, o
         {/* The winning cards, face up for the whole table (each winner's on a split pot). */}
         {nextHand && nextHand.winningHands && nextHand.winningHands.some((w) => w.cards.length > 0) && (
           <View style={styles.winningWrap}>
-            {nextHand.winningHands.map((w) => (
+            {nextHand.winningHands.map((w) =>
+              w.target ? (
+                <View key={w.name} style={styles.matchRow}>
+                  <View style={styles.winningHand}>
+                    <Card card={w.cards[0]} size="small" />
+                    <Text style={styles.matchLabel}>{iAmWinner ? "Your card" : `${w.name}'s card`}</Text>
+                  </View>
+                  <Text style={styles.matchSign}>=</Text>
+                  <View style={styles.winningHand}>
+                    <Card card={w.target} size="small" index={1} />
+                    <Text style={styles.matchLabel}>Table card</Text>
+                  </View>
+                </View>
+              ) : (
               <View key={w.name} style={styles.winningHand}>
                 {nextHand.winningHands.length > 1 && <Text style={styles.winningName}>{w.name}</Text>}
                 <View style={styles.winningCards}>
@@ -127,7 +142,8 @@ export default function SquareUpCard({ players, you, settlement, busy, onMark, o
                   ))}
                 </View>
               </View>
-            ))}
+              )
+            )}
           </View>
         )}
 
@@ -285,6 +301,9 @@ const styles = StyleSheet.create({
   winningHand: { alignItems: "center" },
   winningName: { color: colors.textSecondary, fontSize: 12, fontWeight: "700", marginBottom: 4 },
   winningCards: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 6 },
+  matchRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  matchSign: { color: colors.sunGold, fontSize: 20, fontWeight: "800", marginBottom: 16 },
+  matchLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "700", marginTop: 4 },
   handleRow: { paddingVertical: 3 },
   handleLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.4 },
   handle: { color: colors.textPrimary, fontSize: 15, fontWeight: "700", marginTop: 1 },

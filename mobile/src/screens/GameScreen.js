@@ -755,7 +755,12 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
         winnerNames,
         subtitle: isInstantWin ? `Instant win: ${CATEGORY_LABEL[round.category] || round.category}` : "Matched their whole hand",
         imIn: !!(round.nextRoundReady && round.nextRoundReady[you]),
-        winningHands: [...winnerSet].map((i) => ({ name: players[i].name, cards: displayHandFor(i) })),
+        // Instant win: the dealt hand. Match-out win: just the final match
+        // that won it (their card + the table card it matched).
+        winningHands:
+          isRoundOver && round.winningMatch
+            ? [{ name: winnerNames, cards: [round.winningMatch.card], target: round.winningMatch.target }]
+            : [...winnerSet].map((i) => ({ name: players[i].name, cards: displayHandFor(i) })),
         onDeal: () => act("deal-next-hand"),
         onImIn: () => act("ready-for-next-round"),
         onLeave: handleLeave,

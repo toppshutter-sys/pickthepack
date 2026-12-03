@@ -1113,6 +1113,8 @@ class RoomManager {
             // which cards actually won it, even though the winner's hand
             // itself ends up empty.
             matchedCards: room.round.matchedCards || null,
+            // The final match that won a match-out hand: { card, target }.
+            winningMatch: room.round.winningMatch || null,
             lastKnock: room.lastKnock
               ? { playerIdx: room.lastKnock.playerIdx, playerName: room.players[room.lastKnock.playerIdx].name, card: room.lastKnock.card }
               : null,

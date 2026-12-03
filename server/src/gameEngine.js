@@ -304,6 +304,9 @@ function _resolveKnock(state, playerIdx, matchCard, rng) {
       ...state,
       hands: newHands,
       matchedCards: newMatchedCards,
+      // The match that actually won the hand: the winner's card and the
+      // table card it matched — what everyone sees in the end-of-hand card.
+      winningMatch: { card: matchCard, target: state.faceUpCard },
       tablePile: newTablePile,
       faceUpCard: null,
       pendingPlacement: null,
