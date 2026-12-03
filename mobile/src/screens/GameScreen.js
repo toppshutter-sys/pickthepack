@@ -10,6 +10,7 @@ import InviteButton from "../components/InviteButton";
 import RoundHistoryPanel from "../components/RoundHistoryPanel";
 import ActivityLogPanel from "../components/ActivityLogPanel";
 import SettleUpPanel from "../components/SettleUpPanel";
+import WinnerPayCard from "../components/WinnerPayCard";
 import { loadPaymentHandle, savePaymentHandle } from "../paymentHandle";
 import { emitWithAck } from "../socket";
 import { useSoundEnabled } from "../useSoundEnabled";
@@ -502,6 +503,14 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
     />
   );
 
+  // Floats above everything between hands with the winner's Penny Pinch
+  // (see WinnerPayCard). Only between hands: the settle-up list carries on
+  // through a recast into play, and the card shouldn't cover the table then.
+  const payOverlay =
+    roomState.status === "round-over" || roomState.status === "awaiting-recast" ? (
+      <WinnerPayCard players={players} you={you} settlement={roomState.settlement} busy={busy} onMark={markSettlement} />
+    ) : null;
+
   async function act(event, payload) {
     setError("");
     setBusy(true);
@@ -618,6 +627,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
   if (roomState.status === "awaiting-recast") {
     const iHaveRecast = round.recastReady && round.recastReady[you];
     return (
+      <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.headerRow}>
           <Text style={styles.potText}>Pot: $0</Text>
@@ -682,6 +692,8 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
           </GradientButton>
         )}
       </ScrollView>
+      {payOverlay}
+      </View>
     );
   }
 
@@ -740,6 +752,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
   const ovalHeight = Math.round((opponents.length <= 2 ? 112 : opponents.length === 3 ? 128 : opponents.length === 4 ? 142 : 152) * scale);
 
   return (
+    <View style={styles.screen}>
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.headerRow}>
         <Animated.Text style={[styles.potText, { transform: [{ scale: potBump }] }]}>Pot: ${potAmount}</Animated.Text>
@@ -1022,6 +1035,8 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
         </>
       )}
     </ScrollView>
+    {payOverlay}
+    </View>
   );
 }
 
@@ -1147,6 +1162,7 @@ function WinnerBanner({ isSplit, names, categoryText }) {
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
   container: { ...centeredContent, padding: 20, paddingTop: 56, alignItems: "center" },
   info: { color: "#fff", fontSize: 16 },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", width: "100%", marginBottom: 16 },
