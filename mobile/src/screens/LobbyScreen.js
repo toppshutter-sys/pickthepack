@@ -159,7 +159,7 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
 /**
  * A small modal for editing your own Penny Pinch handle from the lobby —
  * same backdrop-dismiss structure as RulesModal/TermsModal, and the same
- * fields SettleUpPanel's in-game editor already uses, just reachable
+ * fields SquareUpCard's in-game editor already uses, just reachable
  * before any hand's been played (previously the only way to fix a typo
  * before then was to leave and rejoin).
  */

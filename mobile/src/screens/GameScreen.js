@@ -9,8 +9,7 @@ import GlassPanel from "../components/GlassPanel";
 import InviteButton from "../components/InviteButton";
 import RoundHistoryPanel from "../components/RoundHistoryPanel";
 import ActivityLogPanel from "../components/ActivityLogPanel";
-import SettleUpPanel from "../components/SettleUpPanel";
-import WinnerPayCard from "../components/WinnerPayCard";
+import SquareUpCard from "../components/SquareUpCard";
 import { loadPaymentHandle, savePaymentHandle } from "../paymentHandle";
 import { emitWithAck } from "../socket";
 import { useSoundEnabled } from "../useSoundEnabled";
@@ -492,23 +491,19 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
     return act("mark-settlement", { index, kind });
   }
 
-  const settleUpPanel = (
-    <SettleUpPanel
-      players={players}
-      you={you}
-      settlement={roomState.settlement}
-      busy={busy}
-      onSetHandle={setPaymentHandle}
-      onMark={markSettlement}
-    />
-  );
-
-  // Floats above everything between hands with the winner's Penny Pinch
-  // (see WinnerPayCard). Only between hands: the settle-up list carries on
+  // The one Square up card, floating above everything between hands (see
+  // SquareUpCard). Only between hands: the settle-up list carries on
   // through a recast into play, and the card shouldn't cover the table then.
   const payOverlay =
     roomState.status === "round-over" || roomState.status === "awaiting-recast" ? (
-      <WinnerPayCard players={players} you={you} settlement={roomState.settlement} busy={busy} onMark={markSettlement} />
+      <SquareUpCard
+        players={players}
+        you={you}
+        settlement={roomState.settlement}
+        busy={busy}
+        onMark={markSettlement}
+        onSetHandle={setPaymentHandle}
+      />
     ) : null;
 
   async function act(event, payload) {
@@ -656,8 +651,6 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
           </Text>
         </LinearGradient>
 
-        {settleUpPanel}
-
         <View style={styles.playerList}>
           {players.map((p, i) => (
             <GlassPanel key={i} style={styles.recastRow}>
@@ -790,8 +783,6 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
           table — so the decision to continue, invite more players, or
           leave is immediate, and it's the ONE place those controls live
           once the round ends (not duplicated up in topLinksRow too). */}
-      {(isInstantWin || isRoundOver) && settleUpPanel}
-
       {(isInstantWin || isRoundOver) && (
         <>
           <View style={styles.winnerActionsRow}>
