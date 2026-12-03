@@ -491,11 +491,13 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
     return act("mark-settlement", { index, kind });
   }
 
-  // The one Square up card, floating above everything between hands (see
-  // SquareUpCard). Only between hands: the settle-up list carries on
-  // through a recast into play, and the card shouldn't cover the table then.
-  const payOverlay =
-    roomState.status === "round-over" || roomState.status === "awaiting-recast" ? (
+  // The end-of-hand card, docked above the scrolling table between hands
+  // (see SquareUpCard). `nextHand` carries the round-over controls (who
+  // won, Deal / I'm in / Leave); the recast screen passes none. Never
+  // shown during play.
+  function squareUpCard(nextHand) {
+    if (roomState.status !== "round-over" && roomState.status !== "awaiting-recast") return null;
+    return (
       <SquareUpCard
         players={players}
         you={you}
@@ -503,8 +505,10 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
         busy={busy}
         onMark={markSettlement}
         onSetHandle={setPaymentHandle}
+        nextHand={nextHand}
       />
-    ) : null;
+    );
+  }
 
   async function act(event, payload) {
     setError("");
@@ -623,7 +627,8 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
     const iHaveRecast = round.recastReady && round.recastReady[you];
     return (
       <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.container}>
+      {squareUpCard(null)}
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
         <View style={styles.headerRow}>
           <Text style={styles.potText}>Pot: $0</Text>
           <GlassPanel style={styles.packBadge} radius={999}>
@@ -685,7 +690,6 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
           </GradientButton>
         )}
       </ScrollView>
-      {payOverlay}
       </View>
     );
   }
@@ -729,7 +733,6 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
     : typeof round.winnerIndex === "number"
     ? new Set([round.winnerIndex])
     : new Set();
-  const isSplit = winnerSet.size > 1;
   // Only the winner of the last hand decides when the next one deals (see
   // dealNextHand in rooms.js) — winnerSet is exactly that same set of seat
   // indices, computed the same way server-side (_lastWinnerIndices).
@@ -746,7 +749,20 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
 
   return (
     <View style={styles.screen}>
-    <ScrollView contentContainerStyle={styles.container}>
+    {(isInstantWin || isRoundOver) &&
+      squareUpCard({
+        iAmWinner,
+        winnerNames,
+        subtitle: isInstantWin ? `Instant win: ${CATEGORY_LABEL[round.category] || round.category}` : "Matched their whole hand",
+        imIn: !!(round.nextRoundReady && round.nextRoundReady[you]),
+        onDeal: () => act("deal-next-hand"),
+        onImIn: () => act("ready-for-next-round"),
+        onLeave: handleLeave,
+      })}
+    <ScrollView
+      style={styles.scroll}
+      contentContainerStyle={[styles.container, (isInstantWin || isRoundOver) && styles.containerUnderCard]}
+    >
       <View style={styles.headerRow}>
         <Animated.Text style={[styles.potText, { transform: [{ scale: potBump }] }]}>Pot: ${potAmount}</Animated.Text>
         <GlassPanel style={styles.packBadge} radius={999}>
@@ -754,9 +770,8 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
         </GlassPanel>
       </View>
 
-      {/* Leave room moves down into winnerActionsRow once the round ends
-          (see below) — keeping both here AND there, right on top of a
-          glowing winner banner, was a wall of competing controls. Sound/
+      {/* Leave room moves into the docked end-of-hand card once the round
+          ends (see SquareUpCard) instead of competing with it here. Sound/
           Notify stay put always; they're small, lightweight prefs, not
           part of the "what next" decision. */}
       <View style={styles.topLinksRow}>
@@ -769,47 +784,9 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
         <PushToggle enabled={pushEnabled} busy={pushBusy} onToggle={togglePush} />
       </View>
 
-      {winnerSet.size > 0 && (
-        <WinnerBanner
-          isSplit={isSplit}
-          names={[...winnerSet].map((i) => players[i].name).join(" & ")}
-          categoryText={
-            isInstantWin ? `Instant win — ${CATEGORY_LABEL[round.category] || round.category}` : "Matched their whole hand"
-          }
-        />
-      )}
-
-      {/* Right where the winner's announced, not buried below the whole
-          table — so the decision to continue, invite more players, or
-          leave is immediate, and it's the ONE place those controls live
-          once the round ends (not duplicated up in topLinksRow too). */}
-      {(isInstantWin || isRoundOver) && (
-        <>
-          <View style={styles.winnerActionsRow}>
-            <GradientButton variant="secondary" onPress={handleLeave} disabled={busy} style={styles.winnerActionButton}>
-              Leave room
-            </GradientButton>
-            {iAmWinner ? (
-              <GradientButton onPress={() => act("deal-next-hand")} disabled={busy} style={styles.winnerActionButton}>
-                {busy ? "…" : "Deal next hand"}
-              </GradientButton>
-            ) : round.nextRoundReady && round.nextRoundReady[you] ? (
-              <View style={[styles.winnerActionButton, styles.imInDone]}>
-                <Text style={styles.imInDoneText}>✓ You're in</Text>
-              </View>
-            ) : (
-              <GradientButton onPress={() => act("ready-for-next-round")} disabled={busy} style={styles.winnerActionButton}>
-                {busy ? "…" : "I'm in"}
-              </GradientButton>
-            )}
-          </View>
-          <Text style={styles.waitingText}>
-            {iAmWinner
-              ? "You won. Deal when the table's squared up."
-              : `Waiting for ${winnerNames} to deal. Not playing the next hand? Leave before they deal; everyone still seated antes in.`}
-          </Text>
-        </>
-      )}
+      {/* Who won, the Penny Pinch info and the Deal / I'm in / Leave
+          controls all live in the docked SquareUpCard above the table now,
+          so nothing here repeats them. */}
       {isRoundOver && players.length < 6 && (
         <View style={styles.inviteRow}>
           <InviteButton onPress={handleShare} copied={linkCopied} />
@@ -1026,7 +1003,6 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
         </>
       )}
     </ScrollView>
-    {payOverlay}
     </View>
   );
 }
@@ -1122,39 +1098,12 @@ function KnockBanner({ playerName, card }) {
   );
 }
 
-/** The gold "someone won" banner — pops and settles into place the moment it appears. */
-function WinnerBanner({ isSplit, names, categoryText }) {
-  const enter = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    enter.setValue(0);
-    Animated.spring(enter, { toValue: 1, useNativeDriver: true, speed: 14, bounciness: 10 }).start();
-  }, []);
-
-  return (
-    <Animated.View
-      style={{
-        opacity: enter,
-        width: "100%",
-        marginBottom: 16,
-        transform: [
-          { scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) },
-          { translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [-14, 0] }) },
-        ],
-      }}
-    >
-      <LinearGradient colors={gradients.sunset} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={styles.winnerBanner}>
-        <Text style={styles.winnerTitle}>
-          🏆 {isSplit ? "Split Pot!" : "Winner!"} {names}
-        </Text>
-        <Text style={styles.winnerCategory}>{categoryText}</Text>
-      </LinearGradient>
-    </Animated.View>
-  );
-}
-
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  scroll: { flex: 1 },
   container: { ...centeredContent, padding: 20, paddingTop: 56, alignItems: "center" },
+  // The docked end-of-hand card already sits above, so the table needn't keep its usual top gap.
+  containerUnderCard: { paddingTop: 16 },
   info: { color: "#fff", fontSize: 16 },
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", width: "100%", marginBottom: 16 },
   potText: { color: colors.sunGold, fontSize: 20, fontWeight: "800", letterSpacing: 0.2, textShadowColor: "rgba(245,167,90,0.4)", textShadowRadius: 10, textShadowOffset: { width: 0, height: 0 } },
