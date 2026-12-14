@@ -38,8 +38,14 @@ export default function InviteButton({ onPress, copied, style }) {
 
   return (
     <Pressable onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut}>
-      <Animated.View style={[{ transform: [{ scale }], shadowColor: colors.sunCoral, shadowOpacity, shadowRadius, shadowOffset: { width: 0, height: 0 } }, style]}>
+      <Animated.View
+        style={[
+          { transform: [{ scale }], shadowColor: colors.sunCoral, shadowOpacity, shadowRadius, shadowOffset: { width: 0, height: 0 }, elevation: 5 },
+          style,
+        ]}
+      >
         <LinearGradient colors={gradients.sunset} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={styles.pill}>
+          <LinearGradient colors={["rgba(255,255,255,0.4)", "rgba(255,255,255,0)"]} style={styles.sheen} pointerEvents="none" />
           <Text style={styles.text}>{copied ? "✓ Invite copied!" : "📤  Invite players"}</Text>
         </LinearGradient>
       </Animated.View>
@@ -55,7 +61,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 11,
     borderRadius: 999,
-    elevation: 5,
+    overflow: "hidden",
   },
+  // The same glassy "lit from above" highlight the main buttons and the
+  // app icon use.
+  sheen: { position: "absolute", top: 0, left: 0, right: 0, height: "62%" },
   text: { color: "#2a1a0a", fontWeight: "800", fontSize: 14.5, letterSpacing: 0.2 },
 });
