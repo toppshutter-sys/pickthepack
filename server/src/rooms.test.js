@@ -1285,15 +1285,15 @@ test("settlement: only the payer can mark paid, only the payee can confirm recei
   const entry = r.settlement[0];
   const idOf = (name) => r.players.find((p) => p.name === name).id;
 
-  assert.throws(() => rooms.markSettlement(room.code, idOf(entry.to), 0, "paid"), /Only the player who owes/);
-  assert.throws(() => rooms.markSettlement(room.code, idOf(entry.from), 0, "received"), /Only the player being paid/);
+  assert.throws(() => rooms.markSettlement(room.code, idOf(entry.to), 0, "paid"), /Only that player can mark/);
+  assert.throws(() => rooms.markSettlement(room.code, idOf(entry.from), 0, "received"), /Only the winner can confirm/);
 
   rooms.markSettlement(room.code, idOf(entry.from), 0, "paid");
   assert.equal(r.settlement[0].paid, true);
   rooms.markSettlement(room.code, idOf(entry.to), 0, "received");
   assert.equal(r.settlement[0].received, true);
   assert.throws(() => rooms.markSettlement(room.code, idOf(entry.from), 0, "paid"), /already confirmed/);
-  assert.throws(() => rooms.markSettlement(room.code, idOf(entry.from), 7, "paid"), /isn't on the list/);
+  assert.throws(() => rooms.markSettlement(room.code, idOf(entry.from), 7, "paid"), /isn't on the checklist/);
 });
 
 test("settlement: never blocks anteing up — the next hand deals with nobody squared up", () => {

@@ -23,7 +23,7 @@ function Section({ title, children }) {
  *
  * Wording deliberately keeps the "software access, never the wagered money"
  * framing from the hosted-subscription scope: scorekeeper vocabulary only
- * (pot, pack, ante, settle up), never "winnings", "payout" or "cash out".
+ * (pot, pack, ante, square up), never "winnings", "payout" or "cash out".
  */
 export default function TermsModal({ visible, onClose }) {
   return (
@@ -52,7 +52,7 @@ export default function TermsModal({ visible, onClose }) {
               </Section>
               <Section title="4. No money moves through the app">
                 We do not accept, hold, process, transfer or guarantee any payment between players,
-                and we take no share of any pot. If you and your friends choose to settle up with
+                and we take no share of any pot. If you and your friends choose to square up with
                 each other, you do that entirely outside the app (for example in the Penny Pinch
                 app), at your own risk. The "Square up" checklist between hands is only a shared
                 note players tick themselves: we don't check it, it doesn't confirm that anyone
@@ -75,7 +75,7 @@ export default function TermsModal({ visible, onClose }) {
                 keeps your display name, room code and game state in memory while the room is
                 active; this isn't saved after the server restarts. If you turn on turn
                 notifications, your browser's push address is stored with your seat so we can
-                alert you (when it's your turn, and with what you owe and the winner's Penny Pinch
+                alert you (when it's your turn, and with your share and the winner's Penny Pinch
                 handle after a hand), and is dropped when you turn notifications off or the room ends. If
                 you add a Penny Pinch username or email (optional), it's shown to the other
                 players at your table and kept in memory with your seat until the room ends. Your

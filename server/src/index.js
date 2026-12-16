@@ -238,27 +238,22 @@ function notifyTurnIfChanged(room) {
   });
 }
 
-function money(n) {
-  return `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
-}
-
 /**
- * Push-notifies one losing player who to pay and where: the amount, the
- * winner, and the winner's Penny Pinch handle. Only reaches players who
+ * Push-notifies one losing player who took the pot and the winner's Penny
+ * Pinch handle (no amounts, no "owe"/"pay" wording). Only reaches players who
  * turned on notifications. Wording stays scorekeeper-neutral ("square
  * up", never "payout") — same as the in-app checklist.
  */
 function sendSettlementNotice(room, { playerIdx, debts }) {
   const player = room.players[playerIdx];
   if (!player || !player.pushSubscription) return;
-  const total = Math.round(debts.reduce((sum, d) => sum + d.amount, 0) * 100) / 100;
   const lines = debts.map((d) =>
     d.handle
-      ? `Pay ${d.to} ${money(d.amount)} on Penny Pinch: ${d.handle}`
-      : `${d.to} is owed ${money(d.amount)} (no Penny Pinch added yet)`
+      ? `${d.to} took the pot. Square up on Penny Pinch: ${d.handle}`
+      : `${d.to} took the pot (no Penny Pinch added yet)`
   );
   sendPush(player.pushSubscription, {
-    title: `Square up: you owe ${money(total)}`,
+    title: "Round over: time to square up",
     body: lines.join("\n"),
     tag: "pick-the-pack-settle",
   });

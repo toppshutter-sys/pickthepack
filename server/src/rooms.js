@@ -256,7 +256,7 @@ class RoomManager {
       room.players.splice(idx, 1);
       if (idx < room.dealerIndex) room.dealerIndex -= 1;
       else if (room.dealerIndex >= room.players.length) room.dealerIndex = 0;
-      this.addLog(room, `${p.name} couldn't cover the $${room.packAmount} ante and was removed from the room.`);
+      this.addLog(room, `${p.name} couldn't cover the ${room.packAmount} ante and was removed from the room.`);
       booted.push({ socketId: p.id, name: p.name });
     }
     if (booted.length === 0) return booted;
@@ -679,17 +679,17 @@ class RoomManager {
     const player = room.players.find((p) => p.id === socketId);
     if (!player) throw new Error("You're not seated in this room");
     const entry = room.settlement[index];
-    if (!entry) throw new Error("That payment isn't on the list anymore");
+    if (!entry) throw new Error("That entry isn't on the checklist anymore");
     if (kind === "paid") {
-      if (entry.from !== player.name) throw new Error("Only the player who owes this can mark it paid");
+      if (entry.from !== player.name) throw new Error("Only that player can mark this as sent");
       if (entry.received) throw new Error(`${entry.to} already confirmed they got it`);
       entry.paid = !entry.paid;
     } else if (kind === "received") {
-      if (entry.to !== player.name) throw new Error("Only the player being paid can confirm it");
+      if (entry.to !== player.name) throw new Error("Only the winner can confirm this");
       entry.received = !entry.received;
       if (entry.received) entry.paid = true;
     } else {
-      throw new Error("Unknown settle-up action");
+      throw new Error("Unknown square-up action");
     }
     return room;
   }
@@ -720,7 +720,7 @@ class RoomManager {
       this._recordSettlement(room, [room.dealerIndex]);
       this.addLog(
         room,
-        `${dealerName} deals a ${result.faceUpCard.rank} of ${result.faceUpCard.suit} — dealer wins the $${wonAmount} pot! Recast your bet to continue.`
+        `${dealerName} deals a ${result.faceUpCard.rank} of ${result.faceUpCard.suit} — dealer takes the ${wonAmount} pot! Recast your ante to continue.`
       );
       room.potAmount = 0;
       return;
@@ -737,9 +737,9 @@ class RoomManager {
       const categoryLabel = CATEGORY_LABEL[result.category] || result.category;
       const winnerNames = winners.map((i) => room.players[i].name);
       if (winners.length > 1) {
-        this.addLog(room, `Split pot! ${winnerNames.join(" and ")} tied on the deal with ${categoryLabel} and share $${potAmount} ($${share.toFixed(2)} each).`);
+        this.addLog(room, `Split pot! ${winnerNames.join(" and ")} tied on the deal with ${categoryLabel} and share ${potAmount} (${share.toFixed(2)} each).`);
       } else {
-        this.addLog(room, `${winnerNames[0]} wins the $${potAmount} pot instantly with ${categoryLabel}!`);
+        this.addLog(room, `${winnerNames[0]} takes the ${potAmount} pot instantly with ${categoryLabel}!`);
       }
       this._addHistoryEntry(room, { winners: winnerNames, potAmount, method: categoryLabel });
       this._recordSettlement(room, winners);
@@ -795,7 +795,7 @@ class RoomManager {
       const potAmount = room.potAmount;
       room.players[after.winnerIndex].totalWon += potAmount;
       const winnerName = room.players[after.winnerIndex].name;
-      this.addLog(room, `${winnerName} knocked in their last card and wins the $${potAmount} pot!`);
+      this.addLog(room, `${winnerName} knocked in their last card and takes the ${potAmount} pot!`);
       this._addHistoryEntry(room, { winners: [winnerName], potAmount, method: "Matched their whole hand" });
       this._recordSettlement(room, [after.winnerIndex]);
       room.dealerIndex = after.winnerIndex;
@@ -1044,7 +1044,7 @@ class RoomManager {
     }
     if (room.status === "awaiting-recast") {
       if (!target.connected || room.recastReady.has(target.id)) throw notStuck();
-      this.addLog(room, `${target.name} was taking too long, so ${requester.name} recast their bet for them.`);
+      this.addLog(room, `${target.name} was taking too long, so ${requester.name} recast their ante for them.`);
       return { room: this.recastBet(code, target.id), booted: [] };
     }
     if (room.status === "round-over") {

@@ -77,12 +77,12 @@ function cleanPaymentHandle(raw) {
 }
 
 function cleanSettlementIndex(raw) {
-  if (!Number.isInteger(raw) || raw < 0 || raw > 99) throw new Error("That payment isn't on the list anymore");
+  if (!Number.isInteger(raw) || raw < 0 || raw > 99) throw new Error("That entry isn't on the checklist anymore");
   return raw;
 }
 
 function cleanSettlementKind(raw) {
-  if (raw !== "paid" && raw !== "received") throw new Error("Unknown settle-up action");
+  if (raw !== "paid" && raw !== "received") throw new Error("Unknown square-up action");
   return raw;
 }
 

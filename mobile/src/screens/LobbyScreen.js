@@ -114,7 +114,7 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
             <Text style={styles.shareHint}>Room full (6/6)</Text>
           )}
 
-          <Text style={styles.packLabel}>Pack {roomState.packAmount} — ${roomState.packAmount} buy-in per round</Text>
+          <Text style={styles.packLabel}>Pack {roomState.packAmount} — everyone antes {roomState.packAmount} each round</Text>
 
           <View style={styles.playerList}>
             {roomState.players.map((p, i) => (
@@ -134,7 +134,7 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
           </TouchableOpacity>
 
           <Text style={styles.footnote}>
-            Everyone antes ${roomState.packAmount} into the pot when the round starts. Go around the
+            Everyone antes {roomState.packAmount} into the pot when the round starts. Go around the
             room matching cards until someone matches their whole hand and takes the pot.
           </Text>
 

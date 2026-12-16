@@ -101,13 +101,13 @@ function formatMoney(n) {
 // Shared by formatNet and formatDelta below — null for zero, since the two
 // callers want different things there ("$0" vs nothing shown at all).
 function formatSigned(n) {
-  if (n > 0) return `+$${formatMoney(n)}`;
-  if (n < 0) return `-$${formatMoney(Math.abs(n))}`;
+  if (n > 0) return `+${formatMoney(n)}`;
+  if (n < 0) return `-${formatMoney(Math.abs(n))}`;
   return null;
 }
 
 function formatNet(n) {
-  return formatSigned(n) || "$0";
+  return formatSigned(n) || "0";
 }
 
 function formatDelta(n) {
@@ -630,7 +630,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
       {squareUpCard(null)}
       <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
         <View style={styles.headerRow}>
-          <Text style={styles.potText}>Pot: $0</Text>
+          <Text style={styles.potText}>Pot: 0</Text>
           <GlassPanel style={styles.packBadge} radius={999}>
             <Text style={styles.packText}>Pack {packAmount}</Text>
           </GlassPanel>
@@ -652,7 +652,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
             <Card card={round.faceUpCard} />
           </View>
           <Text style={styles.dealerCardSubtitle}>
-            Dealer wins ${round.wonAmount} instantly! Recast your bet to continue with the same hand.
+            Dealer takes the {round.wonAmount} pot instantly! Recast your ante to continue with the same hand.
           </Text>
         </LinearGradient>
 
@@ -686,7 +686,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
           <Text style={styles.waitingText}>Waiting for everyone else to recast…</Text>
         ) : (
           <GradientButton onPress={() => act("recast-bet")} disabled={busy} style={styles.actionButton}>
-            {busy ? "…" : `Recast $${packAmount} ante`}
+            {busy ? "…" : `Recast ${packAmount} ante`}
           </GradientButton>
         )}
       </ScrollView>
@@ -770,7 +770,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
       contentContainerStyle={[styles.container, (isInstantWin || isRoundOver) && styles.containerUnderCard]}
     >
       <View style={styles.headerRow}>
-        <Animated.Text style={[styles.potText, { transform: [{ scale: potBump }] }]}>Pot: ${potAmount}</Animated.Text>
+        <Animated.Text style={[styles.potText, { transform: [{ scale: potBump }] }]}>Pot: {potAmount}</Animated.Text>
         <GlassPanel style={styles.packBadge} radius={999}>
           <Text style={styles.packText}>Pack {packAmount}</Text>
         </GlassPanel>

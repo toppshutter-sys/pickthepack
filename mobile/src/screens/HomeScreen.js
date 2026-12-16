@@ -204,7 +204,7 @@ export default function HomeScreen({ onEnterRoom }) {
           placeholderTextColor="#9c8f78"
         />
         {!paymentHandle.trim() && (
-          <Text style={styles.hint}>Add it so the rest of the table knows where to pay you — you can also add it later.</Text>
+          <Text style={styles.hint}>Add it so the rest of the table knows how to square up with you — you can also add it later.</Text>
         )}
 
         <Text style={styles.label}>Pack</Text>
@@ -217,7 +217,7 @@ export default function HomeScreen({ onEnterRoom }) {
               activeOpacity={0.8}
             >
               <Text style={[styles.packButtonText, packAmount === amt && styles.packButtonTextActive]}>
-                Pack {amt} — ${amt}
+                Pack {amt}
               </Text>
             </TouchableOpacity>
           ))}
@@ -246,7 +246,7 @@ export default function HomeScreen({ onEnterRoom }) {
 
         <Text style={styles.footnote}>
           Buy-ins and the pot are tracked in-app as numbers only — no real money moves through this app.
-          Settle up with each other however you normally would.
+          Square up with each other however you normally would.
         </Text>
         <TouchableOpacity onPress={() => setShowTerms(true)} activeOpacity={0.7} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} style={styles.termsLinkWrap}>
           <Text style={styles.termsLink}>Terms of Service</Text>

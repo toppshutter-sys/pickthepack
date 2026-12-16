@@ -7,7 +7,7 @@ import { colors } from "../theme";
 const TOUCH_PAD = { top: 10, bottom: 10, left: 10, right: 10 };
 
 function money(n) {
-  return `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+  return `${Number.isInteger(n) ? n : n.toFixed(2)}`;
 }
 
 /**
@@ -21,7 +21,7 @@ function money(n) {
  *     instant win, or only the final winning match (the winner's card
  *     next to the table card it matched) for a match-out win
  *   - the winner's Penny Pinch (tap to copy), or your own if you won
- *   - what you owe ("I've paid"), or who owes you ("Got it")
+ *   - what you owe ("I've sent it"), or who owes you ("Got it")
  *   - the next-hand controls: Leave, and Deal next hand (winner) or
  *     I'm in (everyone else) — passed in as `nextHand`
  *
@@ -83,7 +83,7 @@ export default function SquareUpCard({ players, you, settlement, busy, onMark, o
 
   if (minimized) {
     const label = myOpenDebts.length
-      ? `💸 Pay ${myOpenDebts.map((e) => `${e.to} ${money(e.amount)}`).join(", ")}`
+      ? `Square up: ${myOpenDebts.map((e) => `${e.to} ${money(e.amount)}`).join(", ")}`
       : iAmWinner && nextHand
       ? `🏆 You won${summary ? ` · ${summary}` : ""}`
       : `🏆 ${winnerNames} won${summary ? ` · ${summary}` : ""}`;
@@ -211,7 +211,7 @@ export default function SquareUpCard({ players, you, settlement, busy, onMark, o
             {myOpenDebts.map((e) => (
               <View key={e.index} style={styles.actionRow}>
                 <Text style={styles.actionText}>
-                  You owe{otherPayees.length > 1 ? ` ${e.to}` : ""} <Text style={styles.amount}>{money(e.amount)}</Text>
+                  Your share{otherPayees.length > 1 ? ` for ${e.to}` : ""} <Text style={styles.amount}>{money(e.amount)}</Text>
                 </Text>
                 <TouchableOpacity
                   onPress={() => onMark(e.index, "paid")}
@@ -219,7 +219,7 @@ export default function SquareUpCard({ players, you, settlement, busy, onMark, o
                   style={[styles.tick, e.paid && styles.tickOn]}
                   activeOpacity={0.8}
                 >
-                  <Text style={[styles.tickText, e.paid && styles.tickTextOn]}>{e.paid ? "Sent ✓" : "I've paid"}</Text>
+                  <Text style={[styles.tickText, e.paid && styles.tickTextOn]}>{e.paid ? "Sent ✓" : "I've sent it"}</Text>
                 </TouchableOpacity>
               </View>
             ))}

@@ -12,8 +12,8 @@ function joinNames(names) {
 }
 
 function formatEntry(entry) {
-  const verb = entry.winners.length > 1 ? "split" : "won";
-  return `${joinNames(entry.winners)} ${verb} $${entry.potAmount} — ${entry.method}`;
+  const verb = entry.winners.length > 1 ? "split" : "took";
+  return `${joinNames(entry.winners)} ${verb} ${entry.potAmount} — ${entry.method}`;
 }
 
 /**
