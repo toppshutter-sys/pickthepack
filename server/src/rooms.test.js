@@ -4,6 +4,15 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { RoomManager, FLIP_COOLDOWN_MS, KNOCK_COOLDOWN_MS, HISTORY_LIMIT, STARTING_BALANCE, STUCK_GRACE_MS, AUTO_SKIP_DISCONNECTED_MS } = require("./rooms");
 const engine = require("./gameEngine");
+
+/** Runs fn with resolveOpeningTarget forced to report a two-way instant-win split (seats 0 and 1). */
+function withForcedSplit(fn) {
+  const original = engine.resolveOpeningTarget;
+  engine.resolveOpeningTarget = ({ hands, deck, dealerIndex }) => ({
+    phase: "instant-win", hands, deck, winnerIndices: [0, 1], category: "sequential", dealerIndex,
+  });
+  try { return fn(); } finally { engine.resolveOpeningTarget = original; }
+}
 const { findMandatoryKnock } = engine;
 const c = engine.makeCard;
 
@@ -458,16 +467,15 @@ test("dealNextHand: rejected for anyone who isn't the winner of the last hand", 
 
 test("dealNextHand: any winner on a split pot can deal", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
-  // Two same-suit (hearts) flushes with equal totals — a genuine tie,
-  // constructed directly rather than hoping a natural deal produces one
-  // (see the identical technique in _resolveTarget's own split-pot test).
+  // Real hands can no longer tie outright (same-sequence ties break by
+  // suit), so force a split result to exercise the split-pot path.
   const hands = [
-    [c("3", "hearts"), c("8", "hearts"), c("10", "hearts")], // flush, total 21
-    [c("4", "hearts"), c("6", "hearts"), c("J", "hearts")], // flush, total 21
+    [c("4", "hearts"), c("5", "clubs"), c("6", "spades")],
+    [c("4", "spades"), c("5", "hearts"), c("6", "hearts")],
   ];
   const deck = [c("2", "spades")]; // dummy — just needs a non-J/6 top card
   rooms._collectAnte(room);
-  rooms._resolveTarget(room, hands, deck);
+  withForcedSplit(() => rooms._resolveTarget(room, hands, deck));
   assert.equal(room.status, "round-over");
   assert.deepEqual(rooms._lastWinnerIndices(room), [0, 1]);
 
@@ -952,17 +960,15 @@ test("_resolveTarget: a single-winner instant win appends a history entry", () =
 
 test("_resolveTarget: an instant-win split pot lists every winner in one history entry", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
-  // Two same-suit (hearts) flushes with equal totals (21 each) — a genuine
-  // tie per evaluateInstantWin's own flush tiebreak (breakInstantWinTie),
-  // constructed directly rather than hoping a natural deal produces one,
-  // since a genuine tie is rare enough to make a redeal-loop impractical.
+  // Real hands can no longer tie outright (same-sequence ties break by
+  // suit), so force a split result to exercise the split-pot path.
   const hands = [
-    [c("3", "hearts"), c("8", "hearts"), c("10", "hearts")], // flush, total 21
-    [c("4", "hearts"), c("6", "hearts"), c("J", "hearts")], // flush, total 21
+    [c("4", "hearts"), c("5", "clubs"), c("6", "spades")],
+    [c("4", "spades"), c("5", "hearts"), c("6", "hearts")],
   ];
   const deck = [c("2", "spades")]; // dummy — just needs a non-J/6 top card
   rooms._collectAnte(room);
-  rooms._resolveTarget(room, hands, deck);
+  withForcedSplit(() => rooms._resolveTarget(room, hands, deck));
 
   assert.equal(room.status, "round-over");
   const entry = room.history[room.history.length - 1];
@@ -1012,11 +1018,11 @@ test("history: caps at HISTORY_LIMIT entries, dropping the oldest first", () => 
 
 test("toPlayerState: exposes the room's history", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
-  rooms._addHistoryEntry(room, { winners: ["Ann"], potAmount: 10, method: "Same-Suit (Flush)" });
+  rooms._addHistoryEntry(room, { winners: ["Ann"], potAmount: 10, method: "a Sequence" });
   const state = rooms.toPlayerState(room, "s0");
   assert.equal(state.history.length, 1);
   assert.deepEqual(state.history[0].winners, ["Ann"]);
-  assert.equal(state.history[0].method, "Same-Suit (Flush)");
+  assert.equal(state.history[0].method, "a Sequence");
 });
 
 test("toPlayerState: exposes startingBalance so the client can compute each player's real net", () => {
@@ -1386,7 +1392,7 @@ function fakeIo() {
 
 test("broadcastState: mid-hand updates leave out log and history (bandwidth), keeping only the newest log line", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo", "Cy"]);
-  rooms._addHistoryEntry(room, { winners: ["Ann"], potAmount: 15, method: "Same-Suit (Flush)" });
+  rooms._addHistoryEntry(room, { winners: ["Ann"], potAmount: 15, method: "a Sequence" });
   forceRoundActive(rooms, room);
   const io = fakeIo();
   rooms.broadcastState(room, io);
@@ -1402,7 +1408,7 @@ test("broadcastState: mid-hand updates leave out log and history (bandwidth), ke
 
 test("broadcastState: lobby and round-over updates still carry the full log and history", () => {
   const { rooms, room } = seatRoom(["Ann", "Bo"]);
-  rooms._addHistoryEntry(room, { winners: ["Ann"], potAmount: 10, method: "Same-Suit (Flush)" });
+  rooms._addHistoryEntry(room, { winners: ["Ann"], potAmount: 10, method: "a Sequence" });
   rooms.addLog(room, "hello");
   const io = fakeIo();
   rooms.broadcastState(room, io); // lobby

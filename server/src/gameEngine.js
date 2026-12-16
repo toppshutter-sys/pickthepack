@@ -6,8 +6,9 @@ const crypto = require("crypto");
  * Pick the Pack — core game engine (v4).
  *
  * Merges two rule sets the user asked for at different points:
- *   1. Instant-win categories (Royal Sequence, Ace-2-3, plain Sequences,
- *      Same-Suit/flush) — checked ONCE, immediately after dealing.
+ *   1. Instant-win categories (Royal Sequence, Ace-2-3, plain Sequences)
+ *      — checked ONCE, immediately after dealing. Three of the same suit
+ *      is NOT a win (removed 2026-12-16).
  *   2. The Matching Phase (deck, face-up target card, knock/flip) — the
  *      fallback when nobody qualifies for #1. This is NOT a void round;
  *      it's simply how the hand gets played out. Matching itself is a
@@ -39,7 +40,6 @@ const RANK_VALUE = RANKS.reduce((map, rank, i) => {
 // Instant-win category score bands. Higher score = better category.
 const CATEGORY = {
   NONE: 0,
-  FLUSH: 100,
   SEQUENTIAL_BASE: 500, // + (lowestValue - 1), lowestValue 2..10 -> 501..509
   ACE23: 900,
   ROYAL: 1000,
@@ -93,14 +93,14 @@ function deal(deck, numPlayers) {
 }
 
 // ---------------------------------------------------------------------
-// Instant-win detection (Royal Sequence / Ace-2-3 / Sequential / Flush)
+// Instant-win detection (Royal Sequence / Ace-2-3 / Sequential)
 // ---------------------------------------------------------------------
 
 /**
  * Classifies a 3-card hand for the instant-win check. Returns
- * { category: 'royal'|'ace23'|'sequential'|'flush'|'none', score: number }.
- * A straight flush is classified by its sequence, not additionally as a
- * flush — sequence categories all outrank Same-Suit.
+ * { category: 'royal'|'ace23'|'sequential'|'none', score: number }.
+ * Suits don't matter here: three of the same suit is not a win, and a
+ * same-suit sequence counts simply as that sequence.
  */
 function classifyInstantWin(cards) {
   const values = cards.map((c) => RANK_VALUE[c.rank]).sort((a, b) => a - b);
@@ -113,15 +113,7 @@ function classifyInstantWin(cards) {
     return { category: "sequential", score: CATEGORY.SEQUENTIAL_BASE + (a - 1) };
   }
 
-  const isFlush = cards.every((card) => card.suit === cards[0].suit);
-  if (isFlush) return { category: "flush", score: CATEGORY.FLUSH };
-
   return { category: "none", score: CATEGORY.NONE };
-}
-
-/** Sum of rank values (A=1..K=13) — used as the flush same-suit tiebreak. */
-function combinedTotal(cards) {
-  return cards.reduce((sum, c) => sum + RANK_VALUE[c.rank], 0);
 }
 
 /**
@@ -130,11 +122,6 @@ function combinedTotal(cards) {
  * means handA wins). 0 means genuinely unresolvable (split the win).
  */
 function breakInstantWinTie(handA, handB, category) {
-  if (category === "flush") {
-    const suitDiff = SUIT_RANK[handA[0].suit] - SUIT_RANK[handB[0].suit];
-    if (suitDiff !== 0) return suitDiff;
-    return combinedTotal(handA) - combinedTotal(handB);
-  }
   // Sequence categories: cards are unique across a single deck, so two
   // different players' cards at the same rank always differ in suit —
   // compare rank-descending, suit at each position.
@@ -188,7 +175,7 @@ function evaluateInstantWin(hands) {
 /**
  * Looks at a hand and classifies it for the Matching Phase (NOT the same
  * thing as classifyInstantWin above — this is about natural pairs, not
- * sequences/flushes):
+ * sequences):
  *  - 'trips': all 3 cards share a rank -> 0 active cards, already settled.
  *  - 'pair': exactly 2 cards share a rank -> the odd one out is active.
  *  - 'none': 3 distinct ranks -> all 3 are active.
@@ -622,7 +609,6 @@ module.exports = {
   shuffle,
   deal,
   classifyInstantWin,
-  combinedTotal,
   breakInstantWinTie,
   evaluateInstantWin,
   classifyHandForMatching,

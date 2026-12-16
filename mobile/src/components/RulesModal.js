@@ -33,8 +33,10 @@ export default function RulesModal({ visible, onClose }) {
               </Section>
               <Section title="Instant Win">
                 Each player is dealt 3 cards. If your hand forms a Royal Sequence (K-Q-J), an
-                Ace-2-3 run, any other 3-in-a-row sequence, or three of the same suit, you win the
-                pot immediately — no play needed. Royal Sequence ranks highest; ties split the pot.
+                Ace-2-3 run, or any other 3-in-a-row sequence, you win the pot immediately — no play
+                needed. Suits don't count: three of the same suit is not a win. Royal Sequence ranks
+                highest, then Ace-2-3, then higher sequences over lower ones. If two players hold the
+                same sequence, the higher suit on the top card wins (hearts, spades, diamonds, clubs).
               </Section>
               <Section title="Dealer's Card">
                 If the next card off the deck is a Jack or a 6, the dealer wins the pot outright on

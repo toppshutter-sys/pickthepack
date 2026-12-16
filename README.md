@@ -4,7 +4,8 @@ Copyright © 2026 Rosario Stanley. All rights reserved.
 
 A real-time multiplayer card game. Players join a table, pick **Pack 5** ($5) or **Pack 10** ($10),
 and play a hand of "Pick the Pack": 3 cards each, dealt and checked instantly for a Royal Sequence
-(K-Q-J), Ace-2-3, a Sequence, or Same-Suit (flush) — any of those wins the pot right away. If nobody
+(K-Q-J), Ace-2-3, or any other Sequence — any of those wins the pot right away (three of the same
+suit is not a win). If nobody
 qualifies, play falls into the Matching Phase: a face-up target card sits next to the deck, and
 matching is a free-for-all — tap the target card any time you think you have a match, then tap the
 card in your own hand that matches it; whoever taps first gets it, no matter whose "turn" it

@@ -78,7 +78,6 @@ const CATEGORY_LABEL = {
   royal: "Royal Sequence (K-Q-J)",
   ace23: "Ace-2-3 Sequence",
   sequential: "Sequence",
-  flush: "Same-Suit (Flush)",
   dealerCard: "Dealer's Card (J or 6)",
 };
 

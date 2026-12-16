@@ -85,7 +85,6 @@ const CATEGORY_LABEL = {
   royal: "Royal Sequence (K-Q-J)",
   ace23: "Ace-2-3 Sequence",
   sequential: "a Sequence",
-  flush: "Same-Suit (Flush)",
 };
 
 class RoomManager {

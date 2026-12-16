@@ -31,14 +31,14 @@ test("classifyInstantWin: plain sequences rank by run, 10-J-Q beats 2-3-4", () =
   assert.ok(high.score < engine.CATEGORY.ACE23);
 });
 
-test("classifyInstantWin: same suit, non-sequential ranks is a flush", () => {
+test("classifyInstantWin: three of the same suit (no sequence) is NOT a win", () => {
   const hand = [c("2", "hearts"), c("9", "hearts"), c("K", "hearts")];
   const result = engine.classifyInstantWin(hand);
-  assert.equal(result.category, "flush");
-  assert.equal(result.score, engine.CATEGORY.FLUSH);
+  assert.equal(result.category, "none");
+  assert.equal(result.score, engine.CATEGORY.NONE);
 });
 
-test("classifyInstantWin: a straight flush is classified by its sequence, not as a flush", () => {
+test("classifyInstantWin: a same-suit sequence counts as that sequence", () => {
   const hand = [c("5", "hearts"), c("6", "hearts"), c("7", "hearts")];
   const result = engine.classifyInstantWin(hand);
   assert.equal(result.category, "sequential");
@@ -50,9 +50,9 @@ test("classifyInstantWin: no sequence and mixed suits is 'none'", () => {
   assert.equal(result.category, "none");
 });
 
-test("evaluateInstantWin: Royal beats a flush", () => {
+test("evaluateInstantWin: Royal beats a plain sequence", () => {
   const hands = [
-    [c("2", "hearts"), c("9", "hearts"), c("K", "hearts")], // flush
+    [c("4", "hearts"), c("5", "clubs"), c("6", "spades")], // sequential
     [c("J", "clubs"), c("Q", "diamonds"), c("K", "spades")], // royal
   ];
   const result = engine.evaluateInstantWin(hands);
@@ -70,23 +70,23 @@ test("evaluateInstantWin: nobody qualifies -> hasWinner false", () => {
   assert.equal(result.hasWinner, false);
 });
 
-test("evaluateInstantWin: same suit flush tie broken by suit rank (hearts beats spades)", () => {
+test("evaluateInstantWin: a same-suit hand doesn't win — nobody qualifies", () => {
   const hands = [
-    [c("2", "spades"), c("9", "spades"), c("K", "spades")],
-    [c("3", "hearts"), c("7", "hearts"), c("J", "hearts")],
+    [c("2", "spades"), c("9", "spades"), c("K", "spades")], // same suit, no sequence
+    [c("4", "diamonds"), c("7", "clubs"), c("J", "hearts")],
   ];
   const result = engine.evaluateInstantWin(hands);
-  assert.equal(result.category, "flush");
-  assert.deepEqual(result.winnerIndices, [1]);
+  assert.equal(result.hasWinner, false);
 });
 
-test("evaluateInstantWin: two same-suit flushes with equal totals split the pot", () => {
+test("evaluateInstantWin: same sequence on both hands goes to the higher suit on the top card", () => {
   const hands = [
-    [c("2", "hearts"), c("8", "hearts"), c("J", "hearts")], // 2+8+11=21
-    [c("5", "hearts"), c("6", "hearts"), c("10", "hearts")], // 5+6+10=21
+    [c("5", "clubs"), c("6", "clubs"), c("7", "spades")],
+    [c("5", "hearts"), c("6", "diamonds"), c("7", "hearts")], // top card hearts beats spades
   ];
   const result = engine.evaluateInstantWin(hands);
-  assert.deepEqual(result.winnerIndices.sort(), [0, 1]);
+  assert.equal(result.category, "sequential");
+  assert.deepEqual(result.winnerIndices, [1]);
 });
 
 // --- Matching Phase (fallback when nobody has an instant win) ---------
