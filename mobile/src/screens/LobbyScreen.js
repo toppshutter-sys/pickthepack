@@ -4,6 +4,7 @@ import { emitWithAck } from "../socket";
 import GradientButton from "../components/GradientButton";
 import GlassPanel from "../components/GlassPanel";
 import InviteButton from "../components/InviteButton";
+import InstallPrompt from "../components/InstallPrompt";
 import RoundHistoryPanel from "../components/RoundHistoryPanel";
 import ActivityLogPanel from "../components/ActivityLogPanel";
 import RulesModal from "../components/RulesModal";
@@ -132,6 +133,8 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
           <TouchableOpacity onPress={handleLeave} disabled={busy} activeOpacity={0.7} style={styles.leaveButton} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
             <Text style={styles.leaveText}>Leave room</Text>
           </TouchableOpacity>
+
+          <InstallPrompt context="lobby" />
 
           <Text style={styles.footnote}>
             Everyone antes {roomState.packAmount} into the pot when the round starts. Go around the

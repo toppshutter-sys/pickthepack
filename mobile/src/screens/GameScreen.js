@@ -11,6 +11,7 @@ import RoundHistoryPanel from "../components/RoundHistoryPanel";
 import ActivityLogPanel from "../components/ActivityLogPanel";
 import SquareUpCard from "../components/SquareUpCard";
 import { loadPaymentHandle, savePaymentHandle } from "../paymentHandle";
+import InstallPrompt from "../components/InstallPrompt";
 import { emitWithAck } from "../socket";
 import { useSoundEnabled } from "../useSoundEnabled";
 import { isPushSupported, getExistingSubscription, subscribeToPush, unsubscribeFromPush } from "../pushNotifications";
@@ -818,6 +819,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
 
       {/* Between-rounds only — never shown while a round is actively in
           progress, so it can't clutter the live table layout. */}
+      {(isInstantWin || isRoundOver) && <InstallPrompt context="afterRound" />}
       {(isInstantWin || isRoundOver) && <RoundHistoryPanel history={roomState.history} />}
       {(isInstantWin || isRoundOver) && <ActivityLogPanel log={roomState.log} />}
 
