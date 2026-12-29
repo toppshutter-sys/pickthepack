@@ -158,7 +158,7 @@ async function main() {
     wallSeconds: +wall.toFixed(0),
     connections: { ok: st.connectOk, failed: st.connectFail, errors: st.connectErrors },
     rooms: { stuckForGood: st.unfinishedCount || 0, started: st.roomsStarted, refusedServerFull: st.roomsFull, finishedClean: st.roomsFinishedClean, stalled45s: st.roomsStalled, createFailures: st.createFail, joinFailures: st.joinFail },
-    gameplay: { roundsCompleted: st.roundsCompleted, roundLengthS: { p50: pct(roundSecs, 50), p90: pct(roundSecs, 90), max: pct(roundSecs, 100) }, actionsAccepted: st.acksOk, rejectedNormal: st.rejectedExpected, rejectedUnexpected: st.rejectedUnexpected, ackTimeouts: st.ackTimeouts, unexpectedDisconnects: st.unexpectedDisconnects, rejoinOk: st.rejoinOk, rejoinFail: st.rejoinFail, bootedForBalance: st.booted, quitForGood: st.quitters },
+    gameplay: { roundsCompleted: st.roundsCompleted, roundLengthS: { p50: pct(roundSecs, 50), p90: pct(roundSecs, 90), max: pct(roundSecs, 100) }, actionsAccepted: st.acksOk, rejectedNormal: st.rejectedExpected, rejectedUnexpected: st.rejectedUnexpected, ackTimeouts: st.ackTimeouts, unexpectedDisconnects: st.unexpectedDisconnects, rejoinOk: st.rejoinOk, rejoinFail: st.rejoinFail, quitForGood: st.quitters },
     latencyMs: { overall: { p50: pct(allLat, 50), p95: pct(allLat, 95), p99: pct(allLat, 99), max: pct(allLat, 100) }, perEvent },
     correctness: { violations: st.violations },
     payload: { avgRoomStateBytes: st.stateSampled ? Math.round(st.stateBytes / st.stateSampled) : null, roomStateMsgs: st.stateMsgs },

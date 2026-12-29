@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Animated, Modal } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Animated } from "react-native";
 import { emitWithAck } from "../socket";
 import GradientButton from "../components/GradientButton";
 import GlassPanel from "../components/GlassPanel";
@@ -10,11 +10,8 @@ import ActivityLogPanel from "../components/ActivityLogPanel";
 import RulesModal from "../components/RulesModal";
 import TermsModal from "../components/TermsModal";
 import OverflowMenu from "../components/OverflowMenu";
-import { savePaymentHandle } from "../paymentHandle";
-import { PENNY_PINCH_ENABLED } from "../features";
 import { centeredContent } from "../responsive";
 import { confirmAsync } from "../confirm";
-import { showToast } from "../toast";
 import { shareInvite } from "../inviteLink";
 import { colors } from "../theme";
 
@@ -24,9 +21,6 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
   const [linkCopied, setLinkCopied] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
-  const [editingHandle, setEditingHandle] = useState(false);
-  const me = roomState.players[roomState.you];
-  const [handleDraft, setHandleDraft] = useState((me && me.paymentHandle) || "");
 
   const fadeIn = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -72,18 +66,6 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
     if (confirmed) leaveRoom();
   }
 
-  async function saveHandle() {
-    const handle = handleDraft.trim();
-    try {
-      await emitWithAck(socket, "set-payment-handle", { code, handle });
-      savePaymentHandle(handle);
-      showToast("Penny Pinch handle saved", { type: "success" });
-      setEditingHandle(false);
-    } catch (e) {
-      showToast(e.message, { type: "error" });
-    }
-  }
-
   const canStart = roomState.players.length >= 2;
   const hasRoomForMore = roomState.players.length < 6;
 
@@ -92,15 +74,10 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
       {/* Fixed to the screen's own corner, not the scroll content — stays
           reachable regardless of how far the player list scrolls. Replaces
           what used to be two separate footer links (How to Play, plus
-          Terms only ever reachable pre-join on Home) with one menu, and
-          adds the one genuine gap neither covered: editing your Penny
-          Pinch handle without leaving and rejoining. */}
+          Terms only ever reachable pre-join on Home) with one menu. */}
       <View style={styles.overflowWrap}>
         <OverflowMenu
           items={[
-            ...(PENNY_PINCH_ENABLED
-              ? [{ label: "✏️ Edit Penny Pinch handle", onPress: () => { setHandleDraft((me && me.paymentHandle) || ""); setEditingHandle(true); } }]
-              : []),
             { label: "❓ How to Play", onPress: () => setShowRules(true) },
             { label: "📜 Terms of Service", onPress: () => setShowTerms(true) },
           ]}
@@ -118,7 +95,7 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
             <Text style={styles.shareHint}>Room full (6/6)</Text>
           )}
 
-          <Text style={styles.packLabel}>Pack {roomState.packAmount} — everyone antes {roomState.packAmount} each round</Text>
+          <Text style={styles.packLabel}>Pack {roomState.packAmount} — everyone antes {roomState.packAmount} chips each round</Text>
 
           <View style={styles.playerList}>
             {roomState.players.map((p, i) => (
@@ -140,7 +117,7 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
           <InstallPrompt context="lobby" />
 
           <Text style={styles.footnote}>
-            Everyone antes {roomState.packAmount} into the pot when the round starts. Go around the
+            Everyone antes {roomState.packAmount} free virtual chips into the pot when the round starts. Go around the
             room matching cards until someone matches their whole hand and takes the pot.
           </Text>
 
@@ -151,51 +128,7 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
 
       <RulesModal visible={showRules} onClose={() => setShowRules(false)} />
       <TermsModal visible={showTerms} onClose={() => setShowTerms(false)} />
-      <PaymentHandleModal
-        visible={editingHandle}
-        draft={handleDraft}
-        onChangeDraft={setHandleDraft}
-        onSave={saveHandle}
-        onClose={() => setEditingHandle(false)}
-      />
     </View>
-  );
-}
-
-/**
- * A small modal for editing your own Penny Pinch handle from the lobby —
- * same backdrop-dismiss structure as RulesModal/TermsModal, and the same
- * fields SquareUpCard's in-game editor already uses, just reachable
- * before any hand's been played (previously the only way to fix a typo
- * before then was to leave and rejoin).
- */
-function PaymentHandleModal({ visible, draft, onChangeDraft, onSave, onClose }) {
-  return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={onClose}>
-        <TouchableOpacity activeOpacity={1} onPress={(e) => e.stopPropagation && e.stopPropagation()} style={styles.modalCardWrap}>
-          <GlassPanel style={styles.modalCard} borderColor={colors.sunGold}>
-            <Text style={styles.modalTitle}>✏️ Edit Penny Pinch</Text>
-            <Text style={styles.modalLabel}>Shown to anyone who ends up owing you after a hand.</Text>
-            <TextInput
-              style={styles.modalInput}
-              value={draft}
-              onChangeText={onChangeDraft}
-              maxLength={100}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="email-address"
-              textContentType="username"
-              placeholder="Penny Pinch username or email"
-              placeholderTextColor="#9c8f78"
-            />
-            <GradientButton onPress={onSave} disabled={!draft.trim()} style={styles.modalSaveButton}>
-              Save
-            </GradientButton>
-          </GlassPanel>
-        </TouchableOpacity>
-      </TouchableOpacity>
-    </Modal>
   );
 }
 
@@ -244,19 +177,4 @@ const styles = StyleSheet.create({
   leaveButton: { marginTop: 16 },
   leaveText: { color: colors.negative, fontSize: 14 },
   footnote: { color: colors.textMuted, fontSize: 12, marginTop: 20, textAlign: "center" },
-  modalBackdrop: { flex: 1, backgroundColor: "rgba(2,20,18,0.72)", alignItems: "center", justifyContent: "center", padding: 20 },
-  modalCardWrap: { width: "100%", maxWidth: 420 },
-  modalCard: { width: "100%", padding: 20 },
-  modalTitle: { color: colors.sunGold, fontSize: 19, fontWeight: "800", textAlign: "center", marginBottom: 10 },
-  modalLabel: { color: colors.textSecondary, fontSize: 12.5, marginBottom: 10, textAlign: "center" },
-  modalInput: {
-    backgroundColor: "rgba(253,246,232,0.94)",
-    borderRadius: 12,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 16,
-    color: "#1a1a1a",
-    marginBottom: 16,
-  },
-  modalSaveButton: { width: "100%" },
 });

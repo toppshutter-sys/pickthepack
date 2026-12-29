@@ -99,11 +99,10 @@ async function playTable({ tableIndex, playerCount, packAmount, rounds }) {
   const created = await emitAck(clients[0].socket, "create-room", {
     playerName: clients[0].name,
     packAmount,
-    paymentHandle: `${clients[0].name}-pp`,
   });
   const code = created.code;
   for (let i = 1; i < clients.length; i++) {
-    await emitAck(clients[i].socket, "join-room", { code, playerName: clients[i].name, paymentHandle: `${clients[i].name}-pp` });
+    await emitAck(clients[i].socket, "join-room", { code, playerName: clients[i].name });
   }
   // Let everyone settle on the initial lobby room-state before dealing.
   await new Promise((r) => setTimeout(r, 150));
@@ -261,20 +260,6 @@ async function main() {
   console.log(`Real server booted on port ${PORT}\n`);
 
   try {
-    // Round counts are kept low enough that even a player who lost every
-    // single round couldn't exhaust STARTING_BALANCE (50) and get booted
-    // — that's real, separately-tested behavior (rooms.test.js), not
-    // what this test is checking, and a mid-run boot would throw off the
-    // per-table ante-total assertion below by changing the player count
-    // partway through.
-    // packAmount kept at 5 everywhere (not 10) — a dealer's-card win
-    // recasts the SAME full ante again per cycle (see the recast loop
-    // above), and that count is unbounded in principle, so "rounds *
-    // packAmount" alone understates real worst-case exposure. $5 leaves
-    // enough headroom below STARTING_BALANCE (50) to comfortably absorb
-    // a few unlucky extra cycles without a real (separately-tested)
-    // boot-for-insolvency event interrupting this test's own player
-    // roster mid-run.
     // Scaled down from an earlier, heavier version (5 tables, up to 6
     // players each) after diagnostics showed simultaneous "ping timeout"
     // disconnects under that load — this sandbox's event loop occasionally

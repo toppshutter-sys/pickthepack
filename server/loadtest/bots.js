@@ -39,7 +39,6 @@ const stats = {
   unexpectedDisconnects: 0,
   rejoinOk: 0,
   rejoinFail: {},
-  booted: 0,
   roundsCompleted: 0,
   violations: {}, // correctness problems, message -> count
   roomsStarted: 0,
@@ -176,12 +175,11 @@ class Bot {
     this.room = room;
     this.seat = seat;
     this.name = `${room.prefix}P${seat}`;
-    this.handle = `pp${room.idx}x${seat}`;
     this.socket = null;
     this.state = null;
     this.timer = null;
     this.seatToken = null;
-    this.gone = false; // left / booted / finished
+    this.gone = false; // left / finished
     this.offline = false; // deliberately dropped, about to rejoin
     this.readySent = false;
   }
@@ -189,11 +187,6 @@ class Bot {
   attach(socket) {
     this.socket = socket;
     socket.on("room-state", (s) => this.onState(s));
-    socket.on("booted", () => {
-      stats.booted++;
-      this.room.membershipChanged = true;
-      this.finish();
-    });
     socket.on("disconnect", (reason) => {
       if (!this.gone && !this.offline && reason !== "io client disconnect") stats.unexpectedDisconnects++;
     });
@@ -387,7 +380,7 @@ async function runRoom(room, chaosPct, quitPct) {
   }
   bots.forEach((b, i) => b.attach(sockets[i]));
 
-  const created = await emitAck(bots[0].socket, "create-room", { playerName: bots[0].name, packAmount: room.pack, paymentHandle: bots[0].handle });
+  const created = await emitAck(bots[0].socket, "create-room", { playerName: bots[0].name, packAmount: room.pack });
   if (created.ok === false) {
     if (/full/.test(created.error)) stats.roomsFull++;
     bump(stats.createFail, created.error);
@@ -400,7 +393,7 @@ async function runRoom(room, chaosPct, quitPct) {
   stats.roomsStarted++;
   for (let i = 1; i < bots.length; i++) {
     await sleep(rand(100, 600)); // friends trickle in
-    const j = await emitAck(bots[i].socket, "join-room", { code: room.code, playerName: bots[i].name, paymentHandle: bots[i].handle });
+    const j = await emitAck(bots[i].socket, "join-room", { code: room.code, playerName: bots[i].name });
     if (j.ok === false) {
       bump(stats.joinFail, j.error);
       bots[i].finish();

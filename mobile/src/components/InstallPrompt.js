@@ -211,7 +211,7 @@ export default function InstallPrompt({ context = "home" }) {
   }
 
   const why = ios
-    ? "On iPhone, “your turn” and square-up alerts only work once Pick the Pack is on your Home Screen."
+    ? "On iPhone, “your turn” alerts only work once Pick the Pack is on your Home Screen."
     : "It opens full screen, straight into your room, with alerts for your turn.";
 
   let content;

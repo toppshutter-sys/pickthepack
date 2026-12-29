@@ -9,9 +9,7 @@ import GlassPanel from "../components/GlassPanel";
 import InviteButton from "../components/InviteButton";
 import RoundHistoryPanel from "../components/RoundHistoryPanel";
 import ActivityLogPanel from "../components/ActivityLogPanel";
-import SquareUpCard from "../components/SquareUpCard";
-import { loadPaymentHandle, savePaymentHandle } from "../paymentHandle";
-import { PENNY_PINCH_ENABLED } from "../features";
+import HandResultCard from "../components/HandResultCard";
 import InstallPrompt from "../components/InstallPrompt";
 import { emitWithAck } from "../socket";
 import { useSoundEnabled } from "../useSoundEnabled";
@@ -83,32 +81,26 @@ const CATEGORY_LABEL = {
   dealerCard: "Dealer's Card (J or 6)",
 };
 
-// Running net position for one table, for the length of one game night —
-// startingBalance (the table's initial bankroll, from the server — see
-// STARTING_BALANCE in rooms.js) plus how much a player has won, minus how
-// much they've anted in. No account or profile is involved; this resets
-// whenever the table itself resets.
-function netFor(p, startingBalance) {
-  return (startingBalance || 0) + (p && p.totalWon ? p.totalWon : 0) - (p && p.totalContributed ? p.totalContributed : 0);
+// A player's free virtual chips at this table — startingBalance (see
+// STARTING_BALANCE in rooms.js) plus pots taken, minus antes, plus any free
+// refills. No account or profile is involved; resets with the table.
+function chipsFor(p, startingBalance) {
+  if (!p) return startingBalance || 0;
+  return (startingBalance || 0) + (p.totalWon || 0) - (p.totalContributed || 0) + (p.chipsRefilled || 0);
 }
 
-// Rounds to the nearest cent and drops a trailing ".00" — split pots divide
-// evenly by however many winners tied, which isn't always a whole dollar.
-function formatMoney(n) {
+// Rounds to 2 places and drops a trailing ".00" — split pots divide evenly
+// by however many winners tied, which isn't always a whole chip.
+function formatChips(n) {
   const rounded = Math.round(n * 100) / 100;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
 }
 
-// Shared by formatNet and formatDelta below — null for zero, since the two
-// callers want different things there ("$0" vs nothing shown at all).
+// Null for zero, so nothing is shown when nothing changed.
 function formatSigned(n) {
-  if (n > 0) return `+${formatMoney(n)}`;
-  if (n < 0) return `-${formatMoney(Math.abs(n))}`;
+  if (n > 0) return `+${formatChips(n)}`;
+  if (n < 0) return `-${formatChips(Math.abs(n))}`;
   return null;
-}
-
-function formatNet(n) {
-  return formatSigned(n) || "0";
 }
 
 function formatDelta(n) {
@@ -128,15 +120,15 @@ function netTextStyle(n) {
 }
 
 /**
- * The small pill shown next to a player's name — their running net for this
+ * The small pill shown next to a player's name — their chips at this
  * table, plus (when `delta` is given, non-zero) what just happened THIS
- * round specifically. The running net alone only shows the cumulative
+ * round specifically. The chip count alone only shows the cumulative
  * total, which buries a single round's result inside everything before
- * it — the delta makes "I just won $20" / "I just lost $5" visible on its
+ * it — the delta makes "+20" / "-5" visible on its
  * own, right when it happens, not just folded into a bigger number.
  */
 function NetPill({ player, size = "small", delta, startingBalance }) {
-  const n = netFor(player, startingBalance);
+  const n = chipsFor(player, startingBalance);
   const showDelta = typeof delta === "number" && delta !== 0;
   return (
     <GlassPanel
@@ -148,7 +140,7 @@ function NetPill({ player, size = "small", delta, startingBalance }) {
         style={[styles.netPillText, size === "large" && styles.netPillTextLarge, size === "tiny" && styles.netPillTextTiny, netTextStyle(n)]}
         numberOfLines={1}
       >
-        {size === "tiny" ? formatNet(n) : `Net ${formatNet(n)}`}
+        {size === "tiny" ? formatChips(n) : `${formatChips(n)} chips`}
       </Text>
       {showDelta && (
         <Text
@@ -232,22 +224,6 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
 
   const { round, players, you, potAmount, packAmount } = roomState;
   const scale = useScale();
-
-  // Re-sends this device's remembered Penny Pinch handle when entering a
-  // room, so it's already on the settle-up list for anyone who ends up
-  // owing this player — without them having to retype it every night.
-  const handleSyncedRef = useRef(false);
-  useEffect(() => {
-    if (!PENNY_PINCH_ENABLED || handleSyncedRef.current) return;
-    handleSyncedRef.current = true;
-    loadPaymentHandle().then((saved) => {
-      const current = players[you] && players[you].paymentHandle;
-      if (saved && !current) {
-        emitWithAck(socket, "set-payment-handle", { code, handle: saved }).catch(() => {});
-      }
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Per-round win/loss for one player, computed fresh from whatever just
   // resolved the round — the latest history entry for an instant or
@@ -479,38 +455,6 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomState.status]);
 
-  async function setPaymentHandle(handle) {
-    const ok = await act("set-payment-handle", { handle });
-    if (ok) {
-      savePaymentHandle(handle);
-      showToast("Penny Pinch handle saved", { type: "success" });
-    }
-    return ok;
-  }
-
-  function markSettlement(index, kind) {
-    return act("mark-settlement", { index, kind });
-  }
-
-  // The end-of-hand card, docked above the scrolling table between hands
-  // (see SquareUpCard). `nextHand` carries the round-over controls (who
-  // won, Deal / I'm in / Leave); the recast screen passes none. Never
-  // shown during play.
-  function squareUpCard(nextHand) {
-    if (roomState.status !== "round-over" && roomState.status !== "awaiting-recast") return null;
-    return (
-      <SquareUpCard
-        players={players}
-        you={you}
-        settlement={roomState.settlement}
-        busy={busy}
-        onMark={markSettlement}
-        onSetHandle={setPaymentHandle}
-        nextHand={nextHand}
-      />
-    );
-  }
-
   async function act(event, payload) {
     setError("");
     setBusy(true);
@@ -519,7 +463,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
       return true;
     } catch (e) {
       setError(e.message);
-      // Every real-time action (a tap, a skip, dealing, marking a payment)
+      // Every real-time action (a tap, a skip, dealing)
       // funnels through here, so one toast call covers all of them — the
       // inline error text above stays too, for whoever already has it in
       // view, but a rejected action easy to miss otherwise (the game
@@ -628,7 +572,6 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
     const iHaveRecast = round.recastReady && round.recastReady[you];
     return (
       <View style={styles.screen}>
-      {squareUpCard(null)}
       <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
         <View style={styles.headerRow}>
           <Text style={styles.potText}>Pot: 0</Text>
@@ -751,7 +694,9 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
   return (
     <View style={styles.screen}>
     {(isInstantWin || isRoundOver) &&
-      squareUpCard({
+      <HandResultCard
+        busy={busy}
+        nextHand={{
         iAmWinner,
         winnerNames,
         subtitle: isInstantWin ? `Instant win: ${CATEGORY_LABEL[round.category] || round.category}` : "Matched their whole hand",
@@ -765,7 +710,8 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
         onDeal: () => act("deal-next-hand"),
         onImIn: () => act("ready-for-next-round"),
         onLeave: handleLeave,
-      })}
+        }}
+      />}
     <ScrollView
       style={styles.scroll}
       contentContainerStyle={[styles.container, (isInstantWin || isRoundOver) && styles.containerUnderCard]}
@@ -778,7 +724,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
       </View>
 
       {/* Leave room moves into the docked end-of-hand card once the round
-          ends (see SquareUpCard) instead of competing with it here. Sound/
+          ends (see HandResultCard) instead of competing with it here. Sound/
           Notify stay put always; they're small, lightweight prefs, not
           part of the "what next" decision. */}
       <View style={styles.topLinksRow}>
@@ -791,8 +737,8 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
         <PushToggle enabled={pushEnabled} busy={pushBusy} onToggle={togglePush} />
       </View>
 
-      {/* Who won, the Penny Pinch info and the Deal / I'm in / Leave
-          controls all live in the docked SquareUpCard above the table now,
+      {/* Who won and the Deal / I'm in / Leave
+          controls all live in the docked HandResultCard above the table now,
           so nothing here repeats them. */}
       {isRoundOver && players.length < 6 && (
         <View style={styles.inviteRow}>

@@ -17,8 +17,7 @@ self.addEventListener("fetch", () => {
 
 // "It's your turn" notifications — opt-in, registered via
 // src/pushNotifications.js. The payload is always a small JSON object
-// ({ title, body, tag? }) the server builds in index.js (turn alerts and
-// settle-up "you owe" alerts);
+// ({ title, body, tag? }) the server builds in index.js (turn alerts);
 // falls back to plain text if that ever isn't the case, so a malformed or
 // future-changed payload still shows SOMETHING rather than throwing.
 self.addEventListener("push", (event) => {
@@ -34,9 +33,7 @@ self.addEventListener("push", (event) => {
     icon: "/icon-192.png",
     badge: "/icon-192.png",
     // Same-tag notifications replace each other instead of stacking: turn
-    // alerts use "pick-the-pack-turn" (only the latest turn matters), and
-    // settle-up alerts send their own tag so a "you owe" notice isn't
-    // wiped out by the next "your turn".
+    // alerts use "pick-the-pack-turn" (only the latest turn matters).
     tag: data.tag || "pick-the-pack-turn",
   };
   event.waitUntil(self.registration.showNotification(title, options));

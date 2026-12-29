@@ -2,7 +2,8 @@
 
 Copyright © 2026 Rosario Stanley. All rights reserved.
 
-A real-time multiplayer card game. Players join a table, pick **Pack 5** ($5) or **Pack 10** ($10),
+A real-time multiplayer card game. Players join a table, pick **Pack 5** or **Pack 10**
+(chips per ante),
 and play a hand of "Pick the Pack": 3 cards each, dealt and checked instantly for a Royal Sequence
 (K-Q-J), Ace-2-3, or any other Sequence — any of those wins the pot right away (three of the same
 suit is not a win). If nobody
@@ -16,9 +17,9 @@ remaining cards to place face-up as the next target for everyone else to try to 
 leave you with only one card, in which case you keep it and the deck flips a fresh target instead —
 only a match can win, never a placement). A wrong guess (a card that doesn't match, or a target
 someone else already claimed a moment earlier) is rejected with an on-screen message instead of doing
-anything. First player to match their whole hand wins the pot. The app tracks the pot as numbers only
-— no real payments move through it; settle up with each other however you normally would (cash,
-Venmo, etc).
+anything. First player to match their whole hand wins the pot. Play is for
+fun with free virtual chips: they have no cash value, can't be bought, sold or cashed out, and refill
+for free when a player can't cover an ante.
 
 The look is a dark, glassy casino-table theme with gold accents — cards deal in with a staggered pop
 animation, tappable cards (your hand, the deck on your turn, the target card) breathe with a soft gold

@@ -121,22 +121,6 @@ test("secure randomness: shuffles are valid permutations and room codes stay in 
   }
 });
 
-test("cleanPaymentHandle: accepts Penny Pinch usernames and emails, rejects junk", () => {
-  assert.equal(sec.cleanPaymentHandle("  rosario.s "), "rosario.s");
-  assert.equal(sec.cleanPaymentHandle("bo_lc-2"), "bo_lc-2");
-  assert.equal(sec.cleanPaymentHandle("ann+pp@example.lc"), "ann+pp@example.lc");
-  assert.equal(sec.cleanPaymentHandle(`${"a".repeat(80)}@example.com`), `${"a".repeat(80)}@example.com`);
-  assert.equal(sec.cleanPaymentHandle(""), "");
-  assert.equal(sec.cleanPaymentHandle(undefined), "");
-  assert.throws(() => sec.cleanPaymentHandle("ann smith"), /can't contain spaces/);
-  assert.throws(() => sec.cleanPaymentHandle("+1 (758) 555-0101"), /can't contain spaces/);
-  assert.throws(() => sec.cleanPaymentHandle("<script>"), /Use only/);
-  assert.throws(() => sec.cleanPaymentHandle("ann@"), /email doesn't look right/);
-  assert.throws(() => sec.cleanPaymentHandle("ann@example"), /email doesn't look right/);
-  assert.throws(() => sec.cleanPaymentHandle("x".repeat(101)), /under 100/);
-  assert.throws(() => sec.cleanPaymentHandle(42), /username or email/);
-});
-
 test("LIMITS: can be overridden with environment variables", () => {
   const { execFileSync } = require("node:child_process");
   const out = execFileSync(process.execPath, ["-e", "const s=require('./src/security');console.log(JSON.stringify([s.LIMITS.maxRooms,s.LIMITS.connectionsPerIp,s.LIMITS.joinsPerIp.limit,s.LIMITS.createsPerIp.limit]))"], {

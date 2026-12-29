@@ -62,8 +62,8 @@ function createDeck() {
 /**
  * Default randomness for every shuffle/draw: Node's cryptographically
  * secure generator rather than Math.random, whose output can in principle
- * be predicted from enough observed values (and here, real money is
- * settled on the outcome). Tests still pass their own seeded rng.
+ * be predicted from enough observed values, which would
+ * make deals unfair. Tests still pass their own seeded rng.
  */
 function secureRandom() {
   // 48 random bits -> a float in [0, 1), same contract as Math.random.

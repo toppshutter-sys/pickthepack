@@ -6,9 +6,10 @@
  * Wraps gameEngine.js (which knows nothing about sockets, players, or the
  * pot) with room lifecycle, ante collection, turn validation, and payout.
  *
- * Money note: `potAmount` / `totalContributed` / `totalWon` are just
- * numbers the app displays — no real payment ever moves. Players settle
- * up outside the app.
+ * Chips note: `potAmount` / `totalContributed` / `totalWon` count free
+ * virtual chips. They're never sold, have no value, can't be cashed out or
+ * moved between players outside the game, and refill for free (see
+ * _refillIfLow). Keep it that way: the app must not track who owes whom.
  */
 
 const crypto = require("crypto");
@@ -52,10 +53,8 @@ const KNOCK_COOLDOWN_MS = 3000;
 // and disappears whenever the room itself does (see leaveRoom).
 const HISTORY_LIMIT = 30;
 
-// Every player's net starts here (not 0) — a running bankroll, not just a
-// win/loss tally, so it has somewhere to actually go down FROM. See
-// _netFor and bootIneligiblePlayers below for how this keeps it from ever
-// going negative.
+// The free virtual chips every player starts with, and is topped back up to
+// whenever they can't cover an ante — see _netFor and _refillIfLow.
 const STARTING_BALANCE = 50;
 
 // How long the room has to go completely quiet — nobody flipping, knocking,
@@ -93,7 +92,7 @@ class RoomManager {
     this.rooms = new Map();
   }
 
-  createRoom({ hostSocketId, hostName, packAmount, paymentHandle }) {
+  createRoom({ hostSocketId, hostName, packAmount }) {
     let code;
     do {
       code = makeRoomCode();
@@ -103,7 +102,7 @@ class RoomManager {
       code,
       packAmount, // 5 or 10
       players: [
-        { id: hostSocketId, name: hostName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0, potShare: 0, paymentHandle },
+        { id: hostSocketId, name: hostName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0, chipsRefilled: 0 },
       ],
       potAmount: 0,
       dealerIndex: 0,
@@ -112,11 +111,6 @@ class RoomManager {
       log: [],
       history: [], // { winners: string[], potAmount, packAmount, method, at } — one entry per resolved round, newest pushed last; see HISTORY_LIMIT
       lastKnock: null, // { playerIdx, card } — the most recent knock this round, for the client's knock indicator
-      // Who owes whom from the hand currently being settled — see
-      // _recordSettlement. A display-only checklist: nothing here ever
-      // gates the game (anteing up still works whether or not anyone has
-      // paid), and no money moves through the app.
-      settlement: [],
       lastFlipAt: 0, // timestamp of the most recent successful deck flip — see FLIP_COOLDOWN_MS
       lastTargetAt: 0, // timestamp the current target card first appeared — see KNOCK_COOLDOWN_MS
       // Set only when the CURRENT target card came from a manual flip (tap
@@ -134,9 +128,6 @@ class RoomManager {
       // thread an explicit "did the turn just change" flag through every
       // caller.
       lastTurnKey: null,
-      // How many room.settlement entries have already been push-notified
-      // to the players who owe them — see takeNewSettlementNotices.
-      settlementNotified: 0,
       // When the room last saw any real forward progress (a flip, a knock,
       // a placement, a recast, an ante-up, or a fresh deal) — see
       // skipStuckPlayer and STUCK_GRACE_MS.
@@ -154,7 +145,7 @@ class RoomManager {
   // indices reason leaveRoom blocks leaving then — every hand, the pot,
   // and turn order are indexed by seat position, and a new player has no
   // hand yet to slot into an already-dealt round.
-  joinRoom({ code, socketId, playerName, paymentHandle }) {
+  joinRoom({ code, socketId, playerName }) {
     const room = this.rooms.get(code);
     if (!room) throw new Error("Room not found");
     if (room.status === "round-active" || room.status === "awaiting-recast") {
@@ -165,7 +156,7 @@ class RoomManager {
     if (room.players.some((p) => p.name.toLowerCase() === playerName.toLowerCase())) {
       throw new Error(`"${playerName}" is already in this room — enter a different name`);
     }
-    room.players.push({ id: socketId, name: playerName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0, potShare: 0, paymentHandle });
+    room.players.push({ id: socketId, name: playerName, seatToken: makeSeatToken(), connected: true, totalContributed: 0, totalWon: 0, chipsRefilled: 0 });
     return room;
   }
 
@@ -222,58 +213,29 @@ class RoomManager {
     return room;
   }
 
-  /** A player's running bankroll — starts at STARTING_BALANCE, not 0. */
+  /** A player's current chips — starts at STARTING_BALANCE, not 0. */
   _netFor(player) {
-    return STARTING_BALANCE + player.totalWon - player.totalContributed;
+    return STARTING_BALANCE + player.totalWon - player.totalContributed + player.chipsRefilled;
   }
 
   /**
-   * Removes any connected player whose net can no longer cover this
-   * table's ante — called right before a NEW round deals (never mid
-   * dealer's-card recast cycle, where hands are already dealt and indices
-   * are load-bearing against them, same reason leaveRoom blocks a
-   * voluntary leave there too). This is what keeps a net from ever going
-   * negative: nobody is ever charged an ante they can't afford in the
-   * first place, and it's also how "reaches 0 and loses" eventually leads
-   * to removal — the very next time a round tries to start, 0 is always
-   * less than any positive pack amount.
-   *
-   * Mutates the room directly (splicing players out exactly like
-   * leaveRoom does) and returns the array of { socketId, name } removed
-   * this pass (empty if nobody needed to go) — the caller notifies each
-   * one directly, since a booted player is gone from room.players by the
-   * time anything else broadcasts to the room.
+   * Tops a player back up to STARTING_BALANCE, free, if they can't cover
+   * this room's ante — called right before every ante (fresh deals and
+   * recasts alike). Nobody ever goes negative, gets removed for running
+   * out, or has to pay to keep playing.
    */
-  bootIneligiblePlayers(code) {
-    const room = this.rooms.get(code);
-    if (!room) return [];
-    const booted = [];
-    for (const p of [...room.players]) {
-      if (!p.connected || this._netFor(p) >= room.packAmount) continue;
-      const idx = room.players.findIndex((x) => x.id === p.id);
-      if (idx === -1) continue;
-      room.players.splice(idx, 1);
-      if (idx < room.dealerIndex) room.dealerIndex -= 1;
-      else if (room.dealerIndex >= room.players.length) room.dealerIndex = 0;
-      this.addLog(room, `${p.name} couldn't cover the ${room.packAmount} ante and was removed from the room.`);
-      booted.push({ socketId: p.id, name: p.name });
-    }
-    if (booted.length === 0) return booted;
-    if (room.players.length === 0) {
-      this.rooms.delete(code);
-    } else if (room.players.length === 1) {
-      room.status = "lobby";
-      room.round = null;
-      this.addLog(room, `${room.players[0].name} is the only one left — waiting for more players.`);
-    }
-    return booted;
+  _refillIfLow(room, player) {
+    const chips = this._netFor(player);
+    if (chips >= room.packAmount) return;
+    player.chipsRefilled += STARTING_BALANCE - chips;
+    this.addLog(room, `${player.name} ran low and got a free refill to ${STARTING_BALANCE} chips.`);
   }
 
   /**
    * Stores (or replaces) one player's push subscription — the browser-
    * issued object web-push needs to reach their device, obtained via
    * PushManager.subscribe() client-side. Kept on the player object itself
-   * so it naturally disappears whenever they do (leaveRoom, booted, the
+   * so it naturally disappears whenever they do (leaveRoom, the
    * room resetting) without any separate cleanup path.
    */
   registerPushSubscription(code, socketId, subscription) {
@@ -394,7 +356,7 @@ class RoomManager {
 
   markDisconnected(socketId, hintCode) {
     const room = this.findRoomBySocket(socketId, hintCode);
-    if (!room) return { room: null, booted: [] };
+    if (!room) return null;
     const player = room.players.find((p) => p.id === socketId);
     if (player) {
       player.connected = false;
@@ -405,7 +367,7 @@ class RoomManager {
     // deals the NEXT hand (see dealNextHand: only the winner decides that,
     // and disconnecting doesn't hand that decision to anyone else).
     this._maybeResolveRecast(room);
-    return { room, booted: [] };
+    return room;
   }
 
   addLog(room, message) {
@@ -447,7 +409,6 @@ class RoomManager {
 
     room.lastKnock = null;
     room.flipPriorityIdx = null;
-    this._resetSettlement(room);
     const { hands, deck } = engine.dealHands(room.players.length);
     this._collectAnte(room);
     this._resolveTarget(room, hands, deck);
@@ -457,8 +418,8 @@ class RoomManager {
   /**
    * A player signals they're in for the next round, once the current one
    * is over — purely informational. It never deals: only the winner of
-   * the last hand decides when that happens (see dealNextHand), once the
-   * table's squared up or whenever they're ready. Staying off this list
+   * the last hand decides when that happens (see dealNextHand), whenever
+   * they're ready. Staying off this list
    * doesn't stop the winner from dealing anyway — everyone still seated
    * antes in regardless (see _dealNextHand) — so the real way to sit a
    * round out is to leave before the winner deals.
@@ -473,7 +434,7 @@ class RoomManager {
 
     room.nextRoundReady.add(socketId);
     room.waitingSince = Date.now();
-    return { room, booted: [] };
+    return room;
   }
 
   /**
@@ -508,35 +469,24 @@ class RoomManager {
       const names = winnerIndices.map((i) => room.players[i].name).join(" and ");
       throw new Error(`Only ${names}, who won the last hand, can deal the next one`);
     }
-    return { room, booted: this._dealNextHand(room) };
+    this._dealNextHand(room);
+    return room;
   }
 
   /**
    * Deals a fresh hand right now — called once the winner decides to (see
    * dealNextHand) or on their behalf once they've gone quiet too long
-   * (see skipStuckPlayer). Never waits on anyone else: boots anyone who
-   * can no longer afford the ante (see bootIneligiblePlayers — same
-   * eligibility check startRound's caller runs) and deals regardless of
-   * who's tapped "I'm in" or squared up. Returns the array of booted
-   * players (see bootIneligiblePlayers) so the caller can notify them
-   * directly.
+   * (see skipStuckPlayer). Never waits on anyone else: deals regardless
+   * of who's tapped "I'm in".
    */
   _dealNextHand(room) {
-    if (room.status !== "round-over") return [];
-    const booted = this.bootIneligiblePlayers(room.code);
-    // bootIneligiblePlayers may have deleted the room entirely, or dropped
-    // it below 2 players (reset to lobby) — either way, there's nothing
-    // left here to deal.
-    if (!this.rooms.has(room.code) || room.status !== "round-over") return booted;
-
+    if (room.status !== "round-over") return;
     room.nextRoundReady = new Set();
     room.lastKnock = null;
     room.flipPriorityIdx = null;
-    this._resetSettlement(room);
     const { hands, deck } = engine.dealHands(room.players.length);
     this._collectAnte(room);
     this._resolveTarget(room, hands, deck);
-    return booted;
   }
 
   /**
@@ -571,134 +521,12 @@ class RoomManager {
     this._resolveTarget(room, hands, deck);
   }
 
-  /** Clears the settle-up checklist and per-pot shares — called right before every fresh deal. */
-  _resetSettlement(room) {
-    room.settlement = [];
-    room.settlementNotified = 0;
-    for (const p of room.players) p.potShare = 0;
-  }
-
-  /**
-   * Groups settle-up entries by the player who owes them, with the payee's
-   * current Penny Pinch handle attached: [{ playerIdx, debts: [{ to,
-   * amount, handle }] }]. One notice per debtor, so a loser on a split pot
-   * gets a single notification listing both winners.
-   */
-  _noticesFor(room, entries) {
-    const byDebtor = new Map();
-    for (const e of entries) {
-      const playerIdx = room.players.findIndex((p) => p.name === e.from);
-      if (playerIdx === -1) continue;
-      const payee = room.players.find((p) => p.name === e.to);
-      if (!byDebtor.has(playerIdx)) byDebtor.set(playerIdx, []);
-      byDebtor.get(playerIdx).push({ to: e.to, amount: e.amount, handle: (payee && payee.paymentHandle) || "" });
-    }
-    return [...byDebtor].map(([playerIdx, debts]) => ({ playerIdx, debts }));
-  }
-
-  /**
-   * Settle-up entries added since the last call, grouped per losing
-   * player — the caller push-notifies each one with who to pay and the
-   * winner's Penny Pinch handle. Like checkTurnNotification, it tracks its
-   * own "already notified" mark, so it's safe to call after any action
-   * and never notifies the same entry twice.
-   */
-  takeNewSettlementNotices(room) {
-    const fresh = room.settlement.slice(room.settlementNotified || 0);
-    room.settlementNotified = room.settlement.length;
-    return this._noticesFor(room, fresh);
-  }
-
-  /**
-   * When a winner adds or changes their Penny Pinch handle after the
-   * round already ended, re-notify everyone who still owes them so the
-   * first notification's "hasn't added their Penny Pinch yet" gets
-   * followed up with where to actually pay.
-   */
-  pendingNoticesForPayee(room, payeeName) {
-    if (room.status !== "round-over" && room.status !== "awaiting-recast") return [];
-    return this._noticesFor(room, room.settlement.filter((e) => e.to === payeeName && !e.received));
-  }
-
-  /**
-   * Adds one entry per "who owes whom" for the pot that was just won:
-   * everyone who put money into it but didn't win it owes their share to
-   * the winner (split evenly across winners on a tied instant win).
-   * Appended rather than replaced, so a dealer's-card win earlier in the
-   * same hand is still on the list when the hand finally ends; cleared
-   * only when a fresh hand deals (see _resetSettlement).
-   *
-   * Entries reference players by name (unique within a room), not seat
-   * index, so a player joining between hands can't shift who an entry
-   * points at. Purely a shared checklist — see markSettlement.
-   */
-  _recordSettlement(room, winnerIndices) {
-    const winners = winnerIndices.map((i) => room.players[i]).filter(Boolean);
-    if (winners.length === 0) return;
-    const winnerSet = new Set(winners);
-    for (const p of room.players) {
-      if (winnerSet.has(p) || !(p.potShare > 0)) continue;
-      const amount = Math.round((p.potShare / winners.length) * 100) / 100;
-      for (const w of winners) {
-        room.settlement.push({ from: p.name, to: w.name, amount, paid: false, received: false });
-      }
-    }
-    for (const p of room.players) p.potShare = 0;
-  }
-
-  /**
-   * Sets (or clears, with "") the Penny Pinch handle shown to whoever owes
-   * this player — their Penny Pinch username or email, typed by the player themselves.
-   * The app never contacts Penny Pinch or checks the handle; it's shown so
-   * others know where to send money in the Penny Pinch app.
-   */
-  setPaymentHandle(code, socketId, handle) {
-    const room = this.rooms.get(code);
-    if (!room) throw new Error("Room not found");
-    const player = room.players.find((p) => p.id === socketId);
-    if (!player) throw new Error("You're not seated in this room");
-    player.paymentHandle = handle;
-    return room;
-  }
-
-  /**
-   * Ticks one settle-up entry: the player who owes can mark it "paid" (I
-   * sent it), and the player who's owed can mark it "received" (got it),
-   * each toggling their own side only. Self-reported and never checked —
-   * the app can't see Penny Pinch — and deliberately never gates anything:
-   * anteing up for the next hand works the same whether or not this list
-   * is complete. Players decide among themselves when to move on.
-   */
-  markSettlement(code, socketId, index, kind) {
-    const room = this.rooms.get(code);
-    if (!room) throw new Error("Room not found");
-    if (room.status !== "round-over" && room.status !== "awaiting-recast") {
-      throw new Error("Nothing to square up right now");
-    }
-    const player = room.players.find((p) => p.id === socketId);
-    if (!player) throw new Error("You're not seated in this room");
-    const entry = room.settlement[index];
-    if (!entry) throw new Error("That entry isn't on the checklist anymore");
-    if (kind === "paid") {
-      if (entry.from !== player.name) throw new Error("Only that player can mark this as sent");
-      if (entry.received) throw new Error(`${entry.to} already confirmed they got it`);
-      entry.paid = !entry.paid;
-    } else if (kind === "received") {
-      if (entry.to !== player.name) throw new Error("Only the winner can confirm this");
-      entry.received = !entry.received;
-      if (entry.received) entry.paid = true;
-    } else {
-      throw new Error("Unknown square-up action");
-    }
-    return room;
-  }
-
   /** Ante collection, skipping anyone currently disconnected. */
   _collectAnte(room) {
     const activePlayers = room.players.filter((p) => p.connected);
     for (const p of activePlayers) {
+      this._refillIfLow(room, p);
       p.totalContributed += room.packAmount;
-      p.potShare = (p.potShare || 0) + room.packAmount;
     }
     room.potAmount += room.packAmount * activePlayers.length;
   }
@@ -716,7 +544,6 @@ class RoomManager {
       const wonAmount = room.potAmount;
       room.players[room.dealerIndex].totalWon += wonAmount;
       room.round.wonAmount = wonAmount; // stashed for client display before the pot resets below
-      this._recordSettlement(room, [room.dealerIndex]);
       this.addLog(
         room,
         `${dealerName} deals a ${result.faceUpCard.rank} of ${result.faceUpCard.suit} — dealer takes the ${wonAmount} pot! Recast your ante to continue.`
@@ -741,7 +568,6 @@ class RoomManager {
         this.addLog(room, `${winnerNames[0]} takes the ${potAmount} pot instantly with ${categoryLabel}!`);
       }
       this._addHistoryEntry(room, { winners: winnerNames, potAmount, method: categoryLabel });
-      this._recordSettlement(room, winners);
       room.dealerIndex = winners[0]; // winner deals next
       room.potAmount = 0;
       return;
@@ -796,7 +622,6 @@ class RoomManager {
       const winnerName = room.players[after.winnerIndex].name;
       this.addLog(room, `${winnerName} knocked in their last card and takes the ${potAmount} pot!`);
       this._addHistoryEntry(room, { winners: [winnerName], potAmount, method: "Matched their whole hand" });
-      this._recordSettlement(room, [after.winnerIndex]);
       room.dealerIndex = after.winnerIndex;
       room.potAmount = 0;
     } else if (after.action && after.action.type === "knock-awaiting-placement") {
@@ -1033,18 +858,15 @@ class RoomManager {
 
     const notStuck = () => new Error("That player isn't holding anything up right now");
 
-    // Normalized to always { room, booted } — _dealNextHand is the only
-    // one of these that can itself boot someone (an ante they can no
-    // longer cover), so the other branches just report none.
     if (room.status === "round-active" && room.round) {
       const acted = this._actForStuckTurn(room, targetIdx, requester.name);
       if (!acted) throw notStuck();
-      return { room: acted, booted: [] };
+      return acted;
     }
     if (room.status === "awaiting-recast") {
       if (!target.connected || room.recastReady.has(target.id)) throw notStuck();
       this.addLog(room, `${target.name} was taking too long, so ${requester.name} recast their ante for them.`);
-      return { room: this.recastBet(code, target.id), booted: [] };
+      return this.recastBet(code, target.id);
     }
     if (room.status === "round-over") {
       // The only party who can hold up round-over now is the winner —
@@ -1054,15 +876,16 @@ class RoomManager {
       // as a disconnected flip-turn player above.
       if (!this._lastWinnerIndices(room).includes(targetIdx)) throw notStuck();
       this.addLog(room, `${target.name} was taking too long to deal, so ${requester.name} dealt the next hand.`);
-      return { room, booted: this._dealNextHand(room) };
+      this._dealNextHand(room);
+      return room;
     }
     throw notStuck();
   }
 
   /**
    * Builds the state sent to ONE specific socket. During an active
-   * Matching Phase, other players' hands are hidden (card count only) —
-   * real money is on the table. An instant-win result is resolved the
+   * Matching Phase, other players' hands are hidden (card count only).
+   * An instant-win result is resolved the
    * instant it's dealt, so every hand is revealed right away for that
    * outcome; a matching-phase round reveals all hands once it ends.
    */
@@ -1079,7 +902,7 @@ class RoomManager {
         connected: p.connected,
         totalContributed: p.totalContributed,
         totalWon: p.totalWon,
-        paymentHandle: p.paymentHandle || "",
+        chipsRefilled: p.chipsRefilled,
       })),
       potAmount: room.potAmount,
       dealerIndex: room.dealerIndex,
@@ -1136,7 +959,6 @@ class RoomManager {
       // Already capped at HISTORY_LIMIT as entries are added — no need to
       // slice again here. Oldest-first; the client reverses for display.
       history: room.history,
-      settlement: room.settlement || [],
     };
     // Bandwidth: the log and round history were ~80% of every update late
     // in a game night, resent on every single tap. The client only shows

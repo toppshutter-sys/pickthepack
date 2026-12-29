@@ -9,7 +9,6 @@ const { Server } = require("socket.io");
 const { RoomManager } = require("./rooms");
 const { VAPID_PUBLIC_KEY, PUSH_ENABLED, sendPush } = require("./push");
 const sec = require("./security");
-const { PENNY_PINCH_ENABLED } = require("./features");
 
 const PORT = process.env.PORT || 4000;
 
@@ -155,7 +154,7 @@ setInterval(() => {
 setInterval(() => {
   for (const room of rooms.autoSkipDisconnected()) {
     rooms.broadcastState(room, io);
-    notifyAfterAction(room);
+    notifyTurnIfChanged(room);
   }
 }, 2_000).unref();
 
@@ -239,55 +238,12 @@ function notifyTurnIfChanged(room) {
   });
 }
 
-/** A player's Penny Pinch handle, or always "" while the feature is off (so older cached clients can't show one either). */
-function cleanHandle(raw) {
-  return PENNY_PINCH_ENABLED ? sec.cleanPaymentHandle(raw) : "";
-}
-
-/**
- * Push-notifies one losing player who took the pot and the winner's Penny
- * Pinch handle (no amounts, no "owe"/"pay" wording). Only reaches players who
- * turned on notifications. Wording stays scorekeeper-neutral ("square
- * up", never "payout") — same as the in-app checklist.
- */
-function sendSettlementNotice(room, { playerIdx, debts }) {
-  const player = room.players[playerIdx];
-  if (!player || !player.pushSubscription) return;
-  const lines = debts.map((d) =>
-    !PENNY_PINCH_ENABLED
-      ? `${d.to} took the pot.`
-      : d.handle
-      ? `${d.to} took the pot. Square up on Penny Pinch: ${d.handle}`
-      : `${d.to} took the pot (no Penny Pinch added yet)`
-  );
-  sendPush(player.pushSubscription, {
-    title: "Round over: time to square up",
-    body: lines.join("\n"),
-    tag: "pick-the-pack-settle",
-  });
-}
-
-function notifySettlementIfNew(room) {
-  for (const notice of rooms.takeNewSettlementNotices(room)) sendSettlementNotice(room, notice);
-}
-
-/** Every post-action notification check: whose turn it is, and who now owes whom. */
-function notifyAfterAction(room) {
-  notifyTurnIfChanged(room);
-  notifySettlementIfNew(room);
-}
-
 io.on("connection", (socket) => {
   socket.on(
     "create-room",
-    safeHandler(socket, ({ playerName, packAmount, paymentHandle }, ack) => {
+    safeHandler(socket, ({ playerName, packAmount }, ack) => {
       const name = sec.cleanName(playerName);
       if (packAmount !== 5 && packAmount !== 10) throw new Error("Pack must be 5 or 10");
-      // Optional — "" is a perfectly valid handle, meaning the player just
-      // hasn't added one yet (see SettleUpPanel's "hasn't added their
-      // Penny Pinch yet" fallback). cleanPaymentHandle itself still throws
-      // for a genuinely invalid (not just empty) value.
-      const handle = cleanHandle(paymentHandle);
       if (!createLimiter.hit(socket.data.ip)) {
         sec.logSecurity("create-room-limit", { ip: socket.data.ip });
         throw new Error("You've opened a lot of rooms recently — try again in a few minutes");
@@ -297,7 +253,7 @@ io.on("connection", (socket) => {
         throw new Error("The server is full right now — try again shortly");
       }
 
-      const room = rooms.createRoom({ hostSocketId: socket.id, hostName: name, packAmount, paymentHandle: handle });
+      const room = rooms.createRoom({ hostSocketId: socket.id, hostName: name, packAmount });
       socket.join(room.code);
       socket.data.roomCode = room.code;
       ack({ ok: true, code: room.code, seatToken: rooms.seatTokenFor(room, socket.id) });
@@ -307,15 +263,13 @@ io.on("connection", (socket) => {
 
   socket.on(
     "join-room",
-    safeHandler(socket, ({ code, playerName, paymentHandle }, ack) => {
+    safeHandler(socket, ({ code, playerName }, ack) => {
       const name = sec.cleanName(playerName);
-      // Optional — see the identical note in create-room above.
-      const handle = cleanHandle(paymentHandle);
       if (!joinLimiter.hit(socket.data.ip)) {
         sec.logSecurity("join-limit", { ip: socket.data.ip });
         throw new Error("Too many attempts — wait a few minutes and try again");
       }
-      const room = rooms.joinRoom({ code: sec.cleanCode(code), socketId: socket.id, playerName: name, paymentHandle: handle });
+      const room = rooms.joinRoom({ code: sec.cleanCode(code), socketId: socket.id, playerName: name });
       socket.join(room.code);
       socket.data.roomCode = room.code;
       ack({ ok: true, code: room.code, seatToken: rooms.seatTokenFor(room, socket.id) });
@@ -378,32 +332,10 @@ io.on("connection", (socket) => {
       const seated = rooms.rooms.get(code);
       if (!seated) throw new Error("Room not found");
       if (!seated.players.some((p) => p.id === socket.id)) throw new Error("You're not seated in this room");
-      // Checked here, not inside startRound itself — anyone whose net can
-      // no longer cover this table's ante is removed BEFORE a new hand is
-      // dealt, so nobody's ever charged into a negative balance. Their
-      // own client gets no ordinary room-state update (they're no longer
-      // in room.players by the time one goes out), so tell them directly.
-      const booted = rooms.bootIneligiblePlayers(code);
-      for (const b of booted) {
-        io.to(b.socketId).emit("booted", { reason: "Your balance can't cover this room's ante anymore." });
-      }
-      const roomAfterBoot = rooms.rooms.get(code);
-      if (roomAfterBoot && roomAfterBoot.players.length < 2) {
-        // Booting dropped the table below 2 players — nothing left to
-        // deal, but the room itself is still real. Reflect its new state
-        // rather than surfacing a "need at least 2 players" error nobody
-        // asked for.
-        ack({ ok: true });
-        rooms.broadcastState(roomAfterBoot, io);
-        return;
-      }
-      // No room at all (bad/stale code, or the server lost its in-memory
-      // state) — let startRound throw its own "Room not found" below,
-      // same as it always has, instead of silently acking ok:true.
       const room = rooms.startRound(code, socket.id);
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyAfterAction(room);
+      notifyTurnIfChanged(room);
     }, "start-round")
   );
 
@@ -415,7 +347,7 @@ io.on("connection", (socket) => {
       const room = rooms.recastBet(sec.cleanCode(code), socket.id);
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyAfterAction(room);
+      notifyTurnIfChanged(room);
     }, "recast-bet")
   );
 
@@ -425,30 +357,22 @@ io.on("connection", (socket) => {
   socket.on(
     "ready-for-next-round",
     safeHandler(socket, ({ code }, ack) => {
-      const { room, booted } = rooms.readyForNextRound(sec.cleanCode(code), socket.id);
-      for (const b of booted) {
-        io.to(b.socketId).emit("booted", { reason: "Your balance can't cover this room's ante anymore." });
-      }
+      const room = rooms.readyForNextRound(sec.cleanCode(code), socket.id);
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyAfterAction(room);
+      notifyTurnIfChanged(room);
     }, "ready-for-next-round")
   );
 
   // The winner of the last hand deals the next one, whenever they decide
-  // to — not gated on anyone else's "I'm in" or on the settle-up checklist
-  // (see dealNextHand's own doc comment for why: the app never blocks the
-  // game on payment).
+  // to — not gated on anyone else's "I'm in".
   socket.on(
     "deal-next-hand",
     safeHandler(socket, ({ code }, ack) => {
-      const { room, booted } = rooms.dealNextHand(sec.cleanCode(code), socket.id);
-      for (const b of booted) {
-        io.to(b.socketId).emit("booted", { reason: "Your balance can't cover this room's ante anymore." });
-      }
+      const room = rooms.dealNextHand(sec.cleanCode(code), socket.id);
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyAfterAction(room);
+      notifyTurnIfChanged(room);
     }, "deal-next-hand")
   );
 
@@ -463,7 +387,7 @@ io.on("connection", (socket) => {
       const room = rooms.tapCard(sec.cleanCode(code), socket.id, sec.cleanCardId(cardId), sec.cleanOptionalCardId(targetCardId));
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyAfterAction(room);
+      notifyTurnIfChanged(room);
     }, "tap-card")
   );
 
@@ -474,7 +398,7 @@ io.on("connection", (socket) => {
       const room = rooms.tapDeck(sec.cleanCode(code), socket.id);
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyAfterAction(room);
+      notifyTurnIfChanged(room);
     }, "tap-deck")
   );
 
@@ -487,7 +411,7 @@ io.on("connection", (socket) => {
       const room = rooms.placeTarget(sec.cleanCode(code), socket.id, sec.cleanCardId(cardId));
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyAfterAction(room);
+      notifyTurnIfChanged(room);
     }, "place-target")
   );
 
@@ -497,47 +421,11 @@ io.on("connection", (socket) => {
   socket.on(
     "skip-stuck-player",
     safeHandler(socket, ({ code, targetIndex }, ack) => {
-      const { room, booted } = rooms.skipStuckPlayer(sec.cleanCode(code), socket.id, sec.cleanSeatIndex(targetIndex));
-      for (const b of booted) {
-        io.to(b.socketId).emit("booted", { reason: "Your balance can't cover this room's ante anymore." });
-      }
+      const room = rooms.skipStuckPlayer(sec.cleanCode(code), socket.id, sec.cleanSeatIndex(targetIndex));
       ack({ ok: true });
       rooms.broadcastState(room, io);
-      notifyAfterAction(room);
+      notifyTurnIfChanged(room);
     }, "skip-stuck-player")
-  );
-
-  // A player's own Penny Pinch username or email, shown to
-  // whoever owes them on the settle-up checklist. "" clears it.
-  socket.on(
-    "set-payment-handle",
-    safeHandler(socket, ({ code, handle }, ack) => {
-      const cleaned = cleanHandle(handle);
-      const room = rooms.setPaymentHandle(sec.cleanCode(code), socket.id, cleaned);
-      ack({ ok: true });
-      rooms.broadcastState(room, io);
-      if (cleaned) {
-        const me = room.players.find((p) => p.id === socket.id);
-        for (const notice of rooms.pendingNoticesForPayee(room, me.name)) sendSettlementNotice(room, notice);
-      }
-    }, "set-payment-handle")
-  );
-
-  // Ticks one entry on the settle-up checklist — "paid" by the player who
-  // owes it, "received" by the player being paid. Self-reported, and it
-  // never blocks anteing up: see markSettlement in rooms.js.
-  socket.on(
-    "mark-settlement",
-    safeHandler(socket, ({ code, index, kind }, ack) => {
-      const room = rooms.markSettlement(
-        sec.cleanCode(code),
-        socket.id,
-        sec.cleanSettlementIndex(index),
-        sec.cleanSettlementKind(kind)
-      );
-      ack({ ok: true });
-      rooms.broadcastState(room, io);
-    }, "mark-settlement")
   );
 
   // Registers/clears this player's web-push subscription for "it's your
@@ -574,10 +462,7 @@ io.on("connection", (socket) => {
 
   socket.on("disconnect", () => {
     eventLimiter.hits.delete(socket.id);
-    const { room, booted } = rooms.markDisconnected(socket.id, socket.data.roomCode);
-    for (const b of booted) {
-      io.to(b.socketId).emit("booted", { reason: "Your balance can't cover this room's ante anymore." });
-    }
+    const room = rooms.markDisconnected(socket.id, socket.data.roomCode);
     if (room) rooms.broadcastState(room, io);
   });
 });

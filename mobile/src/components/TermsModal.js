@@ -2,11 +2,10 @@ import React from "react";
 import { Modal, View, Text, ScrollView, TouchableOpacity, StyleSheet } from "react-native";
 import GlassPanel from "./GlassPanel";
 import GradientButton from "./GradientButton";
-import { PENNY_PINCH_ENABLED } from "../features";
 import { colors } from "../theme";
 
 // Bump this whenever the terms below change in substance.
-export const TERMS_EFFECTIVE_DATE = "November 11, 2026";
+export const TERMS_EFFECTIVE_DATE = "December 29, 2026";
 
 function Section({ title, children }) {
   return (
@@ -24,7 +23,7 @@ function Section({ title, children }) {
  *
  * Wording deliberately keeps the "software access, never the wagered money"
  * framing from the hosted-subscription scope: scorekeeper vocabulary only
- * (pot, pack, ante, square up), never "winnings", "payout" or "cash out".
+ * (pot, pack, ante, chips), never "winnings", "payout" or "cash out".
  */
 export default function TermsModal({ visible, onClose }) {
   return (
@@ -46,22 +45,18 @@ export default function TermsModal({ visible, onClose }) {
                 anyone under 18 to use the app.
               </Section>
               <Section title="3. What the app is">
-                Pick the Pack is a scorekeeping and card-dealing tool for friends playing together.
-                Packs, antes, the pot and each player's running net are numbers on a screen only.
-                They are not money, have no cash value, and cannot be bought, sold, transferred or
-                exchanged for anything through the app.
+                Pick the Pack is a card game for friends, played for fun with free virtual chips.
+                Packs, antes, the pot and your chip count are numbers on a screen only. Chips are
+                free and refill for free. They are not money, have no cash value, and cannot be
+                bought, sold, cashed out, transferred outside the game or exchanged for anything.
               </Section>
-              <Section title="4. No money moves through the app">
-                We do not accept, hold, process, transfer or guarantee any payment between players,
-                and we take no share of any pot. If you and your friends choose to square up with
-                each other, you do that entirely outside the app, at your own risk. The "Square up"
-                checklist between hands is only a shared
-                note players tick themselves: we don't check it, it doesn't confirm that anyone
-                paid, and the game never waits on it. We are not a party to any arrangement between
-                players and are not responsible for whether anyone pays.
+              <Section title="4. No real-money play">
+                The app is not for gambling. We don't offer real-money play or prizes, and we don't
+                accept, hold, process or keep track of any payment between players. Please don't use
+                the app to play for money or anything else of value.
               </Section>
               <Section title="5. Your responsibility for local law">
-                Laws about playing card games for stakes differ from place to place. You alone are
+                Laws about card games differ from place to place. You alone are
                 responsible for making sure that how you and your group play is legal where each of
                 you is located. Don't use the app anywhere doing so would be unlawful.
               </Section>
@@ -76,12 +71,8 @@ export default function TermsModal({ visible, onClose }) {
                 keeps your display name, room code and game state in memory while the room is
                 active; this isn't saved after the server restarts. If you turn on turn
                 notifications, your browser's push address is stored with your seat so we can
-                alert you (when it's your turn, and {PENNY_PINCH_ENABLED ? "with your share and the winner's payment handle" : "to tell you who took the pot"} after a hand), and is dropped when you turn notifications off or the room ends.{" "}
-                {PENNY_PINCH_ENABLED
-                  ? "If you add a payment username or email (optional), it's shown to the other players at your table and kept in memory with your seat until the room ends. "
-                  : ""}
-                Your
-                device may store small preferences (like sound on/off and the name you last played under{PENNY_PINCH_ENABLED ? ", and your payment handle" : ""})
+                alert you when it's your turn, and is dropped when you turn notifications off or the room ends. Your
+                device may store small preferences (like sound on/off and the name you last played under)
                 locally. We don't use analytics, ad trackers or session recording.
               </Section>
               <Section title="8. Intellectual property">
@@ -92,12 +83,12 @@ export default function TermsModal({ visible, onClose }) {
               <Section title="9. No warranty">
                 The app is provided "as is" and "as available". It may be interrupted, slow to wake
                 up, or lose an in-progress game. We make no promises that it will be error-free,
-                always available, or that any score, pot or net it shows is accurate.
+                always available, or that any score, pot or chip count it shows is accurate.
               </Section>
               <Section title="10. Limitation of liability">
                 To the fullest extent the law allows, we are not liable for any indirect,
                 incidental or consequential loss, or for any loss arising from arrangements between
-                players, including money anyone did or didn't pay. Our total liability to you for
+                players. Our total liability to you for
                 anything related to the app is limited to the amount you paid us to use it in the
                 previous 12 months (which, for a free app, is zero).
               </Section>

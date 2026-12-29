@@ -13,8 +13,6 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getSocket, emitWithAck } from "../socket";
 import { notify } from "../confirm";
-import { loadPaymentHandle, savePaymentHandle } from "../paymentHandle";
-import { PENNY_PINCH_ENABLED } from "../features";
 import GradientButton from "../components/GradientButton";
 import Logo from "../components/Logo";
 import InstallPrompt from "../components/InstallPrompt";
@@ -28,7 +26,6 @@ const STORAGE_KEY = "pick-the-pack:home-form";
 export default function HomeScreen({ onEnterRoom }) {
   const [serverUrl, setServerUrl] = useState("https://pick-the-pack-server.onrender.com");
   const [playerName, setPlayerName] = useState("");
-  const [paymentHandle, setPaymentHandle] = useState("");
   const [packAmount, setPackAmount] = useState(5);
   const [joinCode, setJoinCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -53,9 +50,8 @@ export default function HomeScreen({ onEnterRoom }) {
         // ignore corrupt cache
       }
     });
-    if (PENNY_PINCH_ENABLED) loadPaymentHandle().then((saved) => {
-      if (saved) setPaymentHandle(saved);
-    });
+    // Payment usernames are gone from the app; clear any saved by older versions.
+    AsyncStorage.removeItem("pick-the-pack:penny-pinch-handle").catch(() => {});
   }, []);
 
   // An invite link (see inviteLink.js) opens the web app with ?code=XXXXX —
@@ -89,9 +85,8 @@ export default function HomeScreen({ onEnterRoom }) {
       // be lost before that subscription exists. Listening first closes
       // the race entirely.
       const initialRoomState = new Promise((resolve) => socket.once("room-state", resolve));
-      const res = await emitWithAck(socket, "create-room", { playerName, packAmount, paymentHandle });
+      const res = await emitWithAck(socket, "create-room", { playerName, packAmount });
       persist({ serverUrl, playerName });
-      if (PENNY_PINCH_ENABLED) savePaymentHandle(paymentHandle);
       onEnterRoom({ socket, code: res.code, playerName, seatToken: res.seatToken, serverUrl, initialRoomState: await initialRoomState });
     } catch (e) {
       setError(e.message || "Could not create room. Check the server address.");
@@ -109,9 +104,8 @@ export default function HomeScreen({ onEnterRoom }) {
       const socket = getSocket(serverUrl.trim());
       await waitForConnect(socket);
       const initialRoomState = new Promise((resolve) => socket.once("room-state", resolve));
-      const res = await emitWithAck(socket, "join-room", { code: joinCode.trim(), playerName, paymentHandle });
+      const res = await emitWithAck(socket, "join-room", { code: joinCode.trim(), playerName });
       persist({ serverUrl, playerName });
-      if (PENNY_PINCH_ENABLED) savePaymentHandle(paymentHandle);
       onEnterRoom({ socket, code: res.code, playerName, seatToken: res.seatToken, serverUrl, initialRoomState: await initialRoomState });
     } catch (e) {
       const message = e.message || "Could not join room. Check the code and server address.";
@@ -191,27 +185,6 @@ export default function HomeScreen({ onEnterRoom }) {
           placeholderTextColor="#9c8f78"
         />
 
-        {PENNY_PINCH_ENABLED && (
-          <>
-        <Text style={styles.label}>Your Penny Pinch (optional)</Text>
-        <TextInput
-          style={styles.input}
-          value={paymentHandle}
-          onChangeText={setPaymentHandle}
-          maxLength={100}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="email-address"
-          textContentType="username"
-          placeholder="Penny Pinch username or email"
-          placeholderTextColor="#9c8f78"
-        />
-        {!paymentHandle.trim() && (
-          <Text style={styles.hint}>Add it so the rest of the table knows how to square up with you — you can also add it later.</Text>
-        )}
-          </>
-        )}
-
         <Text style={styles.label}>Pack</Text>
         <View style={styles.packRow}>
           {[5, 10].map((amt) => (
@@ -250,8 +223,8 @@ export default function HomeScreen({ onEnterRoom }) {
         </GradientButton>
 
         <Text style={styles.footnote}>
-          Buy-ins and the pot are tracked in-app as numbers only — no real money moves through this app.
-          Square up with each other however you normally would.
+          Just for fun: everyone plays with free virtual chips. Chips have no cash value, can't be bought or
+          cashed out, and refill for free if you run low.
         </Text>
         <TouchableOpacity onPress={() => setShowTerms(true)} activeOpacity={0.7} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} style={styles.termsLinkWrap}>
           <Text style={styles.termsLink}>Terms of Service</Text>
