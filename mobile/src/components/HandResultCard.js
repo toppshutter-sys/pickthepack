@@ -30,7 +30,7 @@ export default function HandResultCard({ busy, nextHand }) {
   if (minimized) {
     return (
       <View style={styles.dock}>
-        <TouchableOpacity onPress={() => setMinimized(false)} activeOpacity={0.85} style={[styles.solid, styles.pill]}>
+        <TouchableOpacity role="button" aria-expanded={false} aria-label={`${iAmWinner ? "You won" : `${winnerNames} won`}. Show the result`} onPress={() => setMinimized(false)} activeOpacity={0.85} style={[styles.solid, styles.pill]}>
           <Text style={styles.pillText} numberOfLines={1}>
             {iAmWinner ? "🏆 You won" : `🏆 ${winnerNames} won`}
           </Text>
@@ -45,12 +45,12 @@ export default function HandResultCard({ busy, nextHand }) {
       <View style={[styles.solid, styles.card]}>
         <View style={styles.headerRow}>
           <View style={styles.titleCol}>
-            <Text style={styles.title} numberOfLines={1}>
+            <Text role="heading" aria-level={2} style={styles.title} numberOfLines={1}>
               {iAmWinner ? "🏆 You won" : `🏆 ${winnerNames} won`}
             </Text>
             {nextHand.subtitle ? <Text style={styles.subtitle}>{nextHand.subtitle}</Text> : null}
           </View>
-          <TouchableOpacity onPress={() => setMinimized(true)} hitSlop={TOUCH_PAD} activeOpacity={0.7}>
+          <TouchableOpacity role="button" aria-expanded aria-label="Hide the result" onPress={() => setMinimized(true)} hitSlop={TOUCH_PAD} activeOpacity={0.7}>
             <Text style={styles.chevron}>▴</Text>
           </TouchableOpacity>
         </View>
@@ -87,11 +87,11 @@ export default function HandResultCard({ busy, nextHand }) {
 
         {/* Next hand: Leave, and Deal (winner) or I'm in (everyone else). */}
           <View style={styles.buttonsRow}>
-            <TouchableOpacity onPress={nextHand.onLeave} disabled={busy} style={styles.leaveButton} activeOpacity={0.8}>
+            <TouchableOpacity role="button" onPress={nextHand.onLeave} disabled={busy} style={styles.leaveButton} activeOpacity={0.8}>
               <Text style={styles.leaveText}>Leave</Text>
             </TouchableOpacity>
             {iAmWinner ? (
-              <TouchableOpacity onPress={nextHand.onDeal} disabled={busy} style={styles.primaryButton} activeOpacity={0.85}>
+              <TouchableOpacity role="button" onPress={nextHand.onDeal} disabled={busy} style={styles.primaryButton} activeOpacity={0.85}>
                 <Text style={styles.primaryText}>{busy ? "…" : "Deal next hand"}</Text>
               </TouchableOpacity>
             ) : nextHand.imIn ? (
@@ -99,7 +99,7 @@ export default function HandResultCard({ busy, nextHand }) {
                 <Text style={styles.imInDoneText}>✓ You're in</Text>
               </View>
             ) : (
-              <TouchableOpacity onPress={nextHand.onImIn} disabled={busy} style={styles.primaryButton} activeOpacity={0.85}>
+              <TouchableOpacity role="button" onPress={nextHand.onImIn} disabled={busy} style={styles.primaryButton} activeOpacity={0.85}>
                 <Text style={styles.primaryText}>{busy ? "…" : "I'm in"}</Text>
               </TouchableOpacity>
             )}

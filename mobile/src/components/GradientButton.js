@@ -17,7 +17,7 @@ import { colors, gradients } from "../theme";
  * an INNER view with its own overflow:hidden — elevation gets clipped away
  * on Android if a single view tries to do both at once.
  */
-export default function GradientButton({ onPress, disabled, children, variant = "primary", style }) {
+export default function GradientButton({ onPress, disabled, children, variant = "primary", style, label: spokenLabel }) {
   const scale = useRef(new Animated.Value(1)).current;
 
   function onPressIn() {
@@ -33,7 +33,7 @@ export default function GradientButton({ onPress, disabled, children, variant = 
 
   if (variant === "secondary") {
     return (
-      <Pressable onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut} disabled={disabled}>
+      <Pressable role="button" aria-label={spokenLabel} onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut} disabled={disabled}>
         <Animated.View style={[{ transform: [{ scale }] }, style]}>
           <BlurView intensity={28} tint="dark" style={[styles.secondary, disabled && styles.disabledSecondary]}>
             <LinearGradient
@@ -49,7 +49,7 @@ export default function GradientButton({ onPress, disabled, children, variant = 
   }
 
   return (
-    <Pressable onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut} disabled={disabled}>
+    <Pressable role="button" aria-label={spokenLabel} onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut} disabled={disabled}>
       <Animated.View style={[{ transform: [{ scale }] }, style]}>
         {disabled ? (
           <View style={[styles.glowWrap, styles.disabledGlow]}>

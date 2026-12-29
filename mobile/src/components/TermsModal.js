@@ -1,5 +1,5 @@
 import React from "react";
-import { Modal, View, Text, ScrollView, TouchableOpacity, StyleSheet } from "react-native";
+import { Modal, View, Text, ScrollView, Pressable, StyleSheet } from "react-native";
 import GlassPanel from "./GlassPanel";
 import GradientButton from "./GradientButton";
 import { colors } from "../theme";
@@ -10,7 +10,7 @@ export const TERMS_EFFECTIVE_DATE = "December 29, 2026";
 function Section({ title, children }) {
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{title}</Text>
+      <Text role="heading" aria-level={2} style={styles.sectionTitle}>{title}</Text>
       <Text style={styles.sectionBody}>{children}</Text>
     </View>
   );
@@ -28,12 +28,14 @@ function Section({ title, children }) {
 export default function TermsModal({ visible, onClose }) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose}>
-        <TouchableOpacity activeOpacity={1} onPress={(e) => e.stopPropagation && e.stopPropagation()} style={styles.cardWrap}>
+      <View style={styles.backdrop}>
+        {/* Tap outside to close; hidden from screen readers and Tab, which have the button. */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} focusable={false} tabIndex={-1} aria-hidden />
+        <View style={styles.cardWrap}>
           <GlassPanel style={styles.card} borderColor={colors.sunGold}>
-            <Text style={styles.title}>📜 Terms of Service</Text>
+            <Text role="heading" aria-level={1} style={styles.title}>📜 Terms of Service</Text>
             <Text style={styles.effective}>Effective {TERMS_EFFECTIVE_DATE}</Text>
-            <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+            <ScrollView role="region" aria-label="Terms of Service" tabIndex={0} style={styles.scroll} contentContainerStyle={styles.scrollContent}>
               <Section title="1. Agreement">
                 Pick the Pack ("the app") is provided by Rosario Stanley / Visionnaire Ent ("we",
                 "us"). By entering or using the app you agree to these Terms. If you don't agree,
@@ -73,7 +75,10 @@ export default function TermsModal({ visible, onClose }) {
                 notifications, your browser's push address is stored with your seat so we can
                 alert you when it's your turn, and is dropped when you turn notifications off or the room ends. Your
                 device may store small preferences (like sound on/off and the name you last played under)
-                locally. We don't use analytics, ad trackers or session recording.
+                locally. To stop abuse, the server counts connections and attempts by internet (IP)
+                address, and when it blocks something, such as too many attempts to join, it writes the
+                address, the time and sometimes the room code to its log. Our hosting provider stores
+                that log and also sees your internet address when you connect. We don't use analytics, ad trackers or session recording.
               </Section>
               <Section title="8. Intellectual property">
                 The app, including its design, artwork, sounds and code, is protected by copyright
@@ -108,8 +113,8 @@ export default function TermsModal({ visible, onClose }) {
             </ScrollView>
             <GradientButton onPress={onClose}>Close</GradientButton>
           </GlassPanel>
-        </TouchableOpacity>
-      </TouchableOpacity>
+        </View>
+      </View>
     </Modal>
   );
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, TouchableOpacity, Modal, StyleSheet, Platform } from "react-native";
+import { View, Text, TouchableOpacity, Pressable, Modal, StyleSheet, Platform } from "react-native";
 import GlassPanel from "./GlassPanel";
 import { colors } from "../theme";
 
@@ -26,6 +26,9 @@ export default function OverflowMenu({ items }) {
   return (
     <>
       <TouchableOpacity
+        role="button"
+        aria-label="More options"
+        aria-expanded={open}
         onPress={() => setOpen(true)}
         activeOpacity={0.7}
         hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
@@ -33,13 +36,14 @@ export default function OverflowMenu({ items }) {
         <Text style={styles.dots}>⋮</Text>
       </TouchableOpacity>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={() => setOpen(false)}>
+        <View style={styles.backdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} focusable={false} tabIndex={-1} aria-hidden />
           <View style={styles.menuWrap}>
-            <TouchableOpacity activeOpacity={1} onPress={(e) => e.stopPropagation && e.stopPropagation()}>
               <GlassPanel style={styles.menu} borderColor={colors.aquaDim}>
                 {items.map((item, i) => (
                   <TouchableOpacity
                     key={i}
+                    role="button"
                     onPress={() => {
                       setOpen(false);
                       item.onPress();
@@ -51,9 +55,8 @@ export default function OverflowMenu({ items }) {
                   </TouchableOpacity>
                 ))}
               </GlassPanel>
-            </TouchableOpacity>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
     </>
   );

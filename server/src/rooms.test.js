@@ -1345,3 +1345,56 @@ test("findRoomBySocket: uses the room hint, and still falls back to a full searc
   assert.equal(rooms.findRoomBySocket("s1"), room);
   assert.equal(rooms.findRoomBySocket("nobody", room.code), null);
 });
+
+// ------------------------------------------------ one seat per connection
+
+test("vacateSeat: leaving for another room between hands gives up the old seat, and an empty room is deleted", () => {
+  const m = new RoomManager();
+  const old = m.createRoom({ hostSocketId: "s1", hostName: "Ann", packAmount: 5 });
+  assert.equal(m.vacateSeat(old.code, "s1"), null);
+  assert.equal(m.rooms.size, 0);
+
+  const shared = m.createRoom({ hostSocketId: "s1", hostName: "Ann", packAmount: 5 });
+  m.joinRoom({ code: shared.code, socketId: "s2", playerName: "Bob" });
+  assert.equal(m.vacateSeat(shared.code, "s1"), shared);
+  assert.deepEqual(shared.players.map((p) => p.name), ["Bob"]);
+});
+
+test("vacateSeat: mid-hand the seat stays but counts as disconnected, and the old socket can't act on it any more", () => {
+  const m = new RoomManager();
+  const room = m.createRoom({ hostSocketId: "s1", hostName: "Ann", packAmount: 5 });
+  const token = m.seatTokenFor(room, "s1");
+  m.joinRoom({ code: room.code, socketId: "s2", playerName: "Bob" });
+  for (let i = 0; i < 500 && room.status !== "round-active"; i++) {
+    if (room.status === "awaiting-recast") { m.recastBet(room.code, "s1"); m.recastBet(room.code, "s2"); }
+    else m.startRound(room.code);
+  }
+  assert.equal(room.status, "round-active");
+
+  m.vacateSeat(room.code, "s1");
+  assert.equal(room.players.length, 2);
+  assert.equal(room.players[0].connected, false);
+  assert.equal(m.findRoomBySocket("s1"), null);
+  assert.throws(() => m.tapDeck(room.code, "s1"), /not seated/);
+
+  // The hand still moves on without them, and their secret token still gets the seat back.
+  room.round.turnIndex = 0;
+  room.waitingSince = 0;
+  assert.deepEqual(m.autoSkipDisconnected(Date.now() + 60_000), [room]);
+  m.rejoinRoom({ code: room.code, socketId: "s9", playerName: "Ann", seatToken: token });
+  assert.equal(room.players[0].connected, true);
+});
+
+test("a connection that hops between rooms never leaves any behind for the clean-up to miss", () => {
+  const m = new RoomManager();
+  let code;
+  for (let i = 0; i < 12; i++) {
+    const prev = m.findRoomBySocket("s1", code);
+    code = m.createRoom({ hostSocketId: "s1", hostName: "Ann", packAmount: 5 }).code;
+    if (prev) m.vacateSeat(prev.code, "s1");
+  }
+  assert.equal(m.rooms.size, 1);
+  m.markDisconnected("s1", code);
+  assert.equal(m.sweepAbandoned(1000, Date.now() + 2000), 1);
+  assert.equal(m.rooms.size, 0);
+});

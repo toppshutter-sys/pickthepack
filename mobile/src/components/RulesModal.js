@@ -1,5 +1,5 @@
 import React from "react";
-import { Modal, View, Text, ScrollView, TouchableOpacity, StyleSheet } from "react-native";
+import { Modal, View, Text, ScrollView, Pressable, StyleSheet } from "react-native";
 import GlassPanel from "./GlassPanel";
 import GradientButton from "./GradientButton";
 import { colors } from "../theme";
@@ -7,7 +7,7 @@ import { colors } from "../theme";
 function Section({ title, children }) {
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{title}</Text>
+      <Text role="heading" aria-level={2} style={styles.sectionTitle}>{title}</Text>
       <Text style={styles.sectionBody}>{children}</Text>
     </View>
   );
@@ -22,11 +22,13 @@ function Section({ title, children }) {
 export default function RulesModal({ visible, onClose }) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose}>
-        <TouchableOpacity activeOpacity={1} onPress={(e) => e.stopPropagation && e.stopPropagation()} style={styles.cardWrap}>
+      <View style={styles.backdrop}>
+        {/* Tap outside to close; hidden from screen readers and Tab, which have the button. */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} focusable={false} tabIndex={-1} aria-hidden />
+        <View style={styles.cardWrap}>
           <GlassPanel style={styles.card} borderColor={colors.sunGold}>
-            <Text style={styles.title}>🃏 How to Play</Text>
-            <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+            <Text role="heading" aria-level={1} style={styles.title}>🃏 How to Play</Text>
+            <ScrollView role="region" aria-label="How to Play" tabIndex={0} style={styles.scroll} contentContainerStyle={styles.scrollContent}>
               <Section title="The Ante">
                 Everyone antes the room's pack amount in chips into the pot when a round starts. Win the
                 round, win the pot.
@@ -64,8 +66,8 @@ export default function RulesModal({ visible, onClose }) {
             </ScrollView>
             <GradientButton onPress={onClose}>Got it</GradientButton>
           </GlassPanel>
-        </TouchableOpacity>
-      </TouchableOpacity>
+        </View>
+      </View>
     </Modal>
   );
 }

@@ -13,6 +13,7 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getSocket, emitWithAck } from "../socket";
 import { notify } from "../confirm";
+import { choiceProps } from "../a11y";
 import GradientButton from "../components/GradientButton";
 import Logo from "../components/Logo";
 import InstallPrompt from "../components/InstallPrompt";
@@ -21,6 +22,8 @@ import TermsModal from "../components/TermsModal";
 import { centeredContent } from "../responsive";
 import { colors } from "../theme";
 
+const NAME_ERROR = "Enter your name first.";
+const CODE_ERROR = "Enter a room code.";
 const STORAGE_KEY = "pick-the-pack:home-form";
 
 export default function HomeScreen({ onEnterRoom }) {
@@ -73,7 +76,7 @@ export default function HomeScreen({ onEnterRoom }) {
 
   async function handleCreate() {
     setError("");
-    if (!playerName.trim()) return setError("Enter your name first.");
+    if (!playerName.trim()) return setError(NAME_ERROR);
     setBusy(true);
     try {
       const socket = getSocket(serverUrl.trim());
@@ -97,8 +100,8 @@ export default function HomeScreen({ onEnterRoom }) {
 
   async function handleJoin() {
     setError("");
-    if (!playerName.trim()) return setError("Enter your name first.");
-    if (!joinCode.trim()) return setError("Enter a room code.");
+    if (!playerName.trim()) return setError(NAME_ERROR);
+    if (!joinCode.trim()) return setError(CODE_ERROR);
     setBusy(true);
     try {
       const socket = getSocket(serverUrl.trim());
@@ -131,10 +134,10 @@ export default function HomeScreen({ onEnterRoom }) {
           <View style={styles.logoWrap}>
             <Logo size={92} />
           </View>
-          <Text style={styles.title}>Pick the Pack</Text>
+          <Text role="heading" aria-level={1} style={styles.title}>Pick the Pack</Text>
           <Text style={styles.welcome}>Welcome! 🌴</Text>
           <Text style={styles.subtitle}>Choose your pack, join the room.</Text>
-          <TouchableOpacity onPress={() => setShowRules(true)} activeOpacity={0.7} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+          <TouchableOpacity role="button" onPress={() => setShowRules(true)} activeOpacity={0.7} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
             <Text style={styles.rulesLink}>❓ How to Play</Text>
           </TouchableOpacity>
         </Animated.View>
@@ -157,6 +160,7 @@ export default function HomeScreen({ onEnterRoom }) {
             <Text style={styles.label}>Server address</Text>
             <TextInput
               style={styles.input}
+              aria-label="Server address"
               value={serverUrl}
               onChangeText={setServerUrl}
               autoCapitalize="none"
@@ -170,7 +174,7 @@ export default function HomeScreen({ onEnterRoom }) {
             </Text>
           </>
         ) : (
-          <TouchableOpacity onPress={() => setShowServerField(true)} activeOpacity={0.7} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+          <TouchableOpacity role="button" onPress={() => setShowServerField(true)} activeOpacity={0.7} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
             <Text style={styles.advancedLink}>Advanced: change server address</Text>
           </TouchableOpacity>
         )}
@@ -178,6 +182,8 @@ export default function HomeScreen({ onEnterRoom }) {
         <Text style={styles.label}>Your name</Text>
         <TextInput
           style={styles.input}
+          aria-label="Your name"
+          aria-invalid={error === NAME_ERROR}
           value={playerName}
           onChangeText={setPlayerName}
           maxLength={20}
@@ -190,6 +196,7 @@ export default function HomeScreen({ onEnterRoom }) {
           {[5, 10].map((amt) => (
             <TouchableOpacity
               key={amt}
+              {...choiceProps(packAmount === amt)}
               style={[styles.packButton, packAmount === amt && styles.packButtonActive]}
               onPress={() => setPackAmount(amt)}
               activeOpacity={0.8}
@@ -201,7 +208,7 @@ export default function HomeScreen({ onEnterRoom }) {
           ))}
         </View>
 
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {error ? <Text role="alert" style={styles.error}>{error}</Text> : null}
 
         <GradientButton onPress={handleCreate} disabled={busy} style={styles.primaryButton}>
           {busy ? "Working…" : "Create Room"}
@@ -212,6 +219,8 @@ export default function HomeScreen({ onEnterRoom }) {
         <Text style={styles.label}>Room code</Text>
         <TextInput
           style={styles.input}
+          aria-label="Room code"
+          aria-invalid={error === CODE_ERROR}
           value={joinCode}
           onChangeText={(t) => setJoinCode(t.toUpperCase())}
           autoCapitalize="characters"
@@ -226,7 +235,7 @@ export default function HomeScreen({ onEnterRoom }) {
           Just for fun: everyone plays with free virtual chips. Chips have no cash value, can't be bought or
           cashed out, and refill for free if you run low.
         </Text>
-        <TouchableOpacity onPress={() => setShowTerms(true)} activeOpacity={0.7} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} style={styles.termsLinkWrap}>
+        <TouchableOpacity role="button" onPress={() => setShowTerms(true)} activeOpacity={0.7} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} style={styles.termsLinkWrap}>
           <Text style={styles.termsLink}>Terms of Service</Text>
         </TouchableOpacity>
         <TermsModal visible={showTerms} onClose={() => setShowTerms(false)} />

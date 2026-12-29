@@ -4,6 +4,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 import { useScale } from "../responsive";
 import { colors, gradients, radius, shadows } from "../theme";
+import { cardName } from "../a11y";
+import { useReducedMotion } from "../useReducedMotion";
 
 const RED_SUITS = new Set(["hearts", "diamonds"]);
 const SUIT_SYMBOL = { hearts: "♥", diamonds: "♦", spades: "♠", clubs: "♣" };
@@ -40,7 +42,7 @@ const GREEN_SELECTED = "#3ef08a";
  * outer `style` wouldn't work for this since the card's margin is what
  * inflates its effective footprint in the row, not the wrapper's own.
  */
-export default function Card({ card, size = "normal", onPress, disabled, tappable, selected, index = 0, dealFrom, cardStyle }) {
+export default function Card({ card, size = "normal", onPress, disabled, tappable, selected, index = 0, dealFrom, cardStyle, label, decorative }) {
   const scale = useScale();
   const baseWidth = size === "small" ? 44 : 64;
   const baseHeight = size === "small" ? 62 : 90;
@@ -119,9 +121,11 @@ export default function Card({ card, size = "normal", onPress, disabled, tappabl
   // A soft breathing glow for anything currently actionable, faster/brighter
   // when it's the one you've selected.
   const glow = useRef(new Animated.Value(0)).current;
+  const reducedMotion = useReducedMotion();
   useEffect(() => {
-    if (!tappable && !selected) {
-      glow.setValue(0);
+    if ((!tappable && !selected) || reducedMotion) {
+      // Reduced motion: a steady glow still marks the card, without pulsing.
+      glow.setValue(tappable || selected ? 1 : 0);
       return undefined;
     }
     const duration = selected ? 550 : 850;
@@ -133,7 +137,7 @@ export default function Card({ card, size = "normal", onPress, disabled, tappabl
     );
     loop.start();
     return () => loop.stop();
-  }, [tappable, selected]);
+  }, [tappable, selected, reducedMotion]);
 
   const glowShadowOpacity = glow.interpolate({ inputRange: [0, 1], outputRange: [selected ? 0.45 : 0.18, selected ? 0.9 : 0.55] });
   const glowRadius = glow.interpolate({ inputRange: [0, 1], outputRange: [selected ? 6 : 3, selected ? 14 : 8] });
@@ -252,10 +256,15 @@ export default function Card({ card, size = "normal", onPress, disabled, tappabl
     </Animated.View>
   );
 
-  if (!onPress) return content;
+  if (!onPress) {
+    // `decorative`: the parent already describes these cards as a group.
+    return decorative ? content : <View accessible role="img" aria-label={label || cardName(card)}>{content}</View>;
+  }
 
   return (
     <Pressable
+      role="button"
+      aria-label={label || cardName(card)}
       onPress={onPress}
       onPressIn={onPressIn}
       onPressOut={onPressOut}
@@ -263,7 +272,8 @@ export default function Card({ card, size = "normal", onPress, disabled, tappabl
       onHoverOut={onHoverOut}
       disabled={disabled}
     >
-      <Animated.View style={{ transform: [{ scale: pressScale }], opacity: disabled ? 0.5 : 1 }}>{content}</Animated.View>
+      {/* The label above says it all; "7♥7♥7♥" would only be noise. */}
+      <Animated.View aria-hidden style={{ transform: [{ scale: pressScale }], opacity: disabled ? 0.5 : 1 }}>{content}</Animated.View>
     </Pressable>
   );
 }

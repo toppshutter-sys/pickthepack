@@ -21,6 +21,7 @@ function ToastItem({ toast, onDismiss }) {
 
   return (
     <Animated.View
+      role="alert"
       style={{
         opacity: enter,
         width: "100%",
@@ -36,7 +37,7 @@ function ToastItem({ toast, onDismiss }) {
         <Text style={styles.message} numberOfLines={3}>
           {toast.message}
         </Text>
-        <TouchableOpacity onPress={onDismiss} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} activeOpacity={0.7}>
+        <TouchableOpacity role="button" aria-label="Dismiss message" onPress={onDismiss} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} activeOpacity={0.7}>
           <Text style={styles.close}>✕</Text>
         </TouchableOpacity>
       </GlassPanel>

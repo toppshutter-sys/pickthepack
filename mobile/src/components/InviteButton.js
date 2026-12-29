@@ -3,6 +3,7 @@ import { Text, StyleSheet, Pressable, Animated, Easing } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 import { colors, gradients } from "../theme";
+import { useReducedMotion } from "../useReducedMotion";
 
 /**
  * The "invite more players" call to action — a gold pill instead of plain
@@ -14,7 +15,12 @@ export default function InviteButton({ onPress, copied, style }) {
   const scale = useRef(new Animated.Value(1)).current;
   const glow = useRef(new Animated.Value(0)).current;
 
+  const reducedMotion = useReducedMotion();
   useEffect(() => {
+    if (reducedMotion) {
+      glow.setValue(0);
+      return undefined;
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(glow, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.sin), useNativeDriver: false }),
@@ -23,7 +29,7 @@ export default function InviteButton({ onPress, copied, style }) {
     );
     loop.start();
     return () => loop.stop();
-  }, []);
+  }, [reducedMotion]);
 
   function onPressIn() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -37,7 +43,7 @@ export default function InviteButton({ onPress, copied, style }) {
   const shadowRadius = glow.interpolate({ inputRange: [0, 1], outputRange: [10, 20] });
 
   return (
-    <Pressable onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut}>
+    <Pressable role="button" aria-label={copied ? "Invite copied" : "Invite players"} onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut}>
       <Animated.View
         style={[
           { transform: [{ scale }], shadowColor: colors.sunCoral, shadowOpacity, shadowRadius, shadowOffset: { width: 0, height: 0 }, elevation: 5 },

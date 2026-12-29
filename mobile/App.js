@@ -10,6 +10,7 @@ import LobbyScreen from "./src/screens/LobbyScreen";
 import GameScreen from "./src/screens/GameScreen";
 import { emitWithAck } from "./src/socket";
 import { gradients } from "./src/theme";
+import { useReducedMotion } from "./src/useReducedMotion";
 
 /**
  * Two soft, slowly drifting light blobs behind everything — a warm sun
@@ -21,7 +22,13 @@ function AmbientGlow() {
   const driftA = useRef(new Animated.Value(0)).current;
   const driftB = useRef(new Animated.Value(0)).current;
 
+  const reducedMotion = useReducedMotion();
   useEffect(() => {
+    if (reducedMotion) {
+      driftA.setValue(0);
+      driftB.setValue(0);
+      return undefined;
+    }
     const loopA = Animated.loop(
       Animated.sequence([
         Animated.timing(driftA, { toValue: 1, duration: 9000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
@@ -40,7 +47,7 @@ function AmbientGlow() {
       loopA.stop();
       loopB.stop();
     };
-  }, []);
+  }, [reducedMotion]);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">

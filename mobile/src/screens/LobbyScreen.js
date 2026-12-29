@@ -13,6 +13,7 @@ import OverflowMenu from "../components/OverflowMenu";
 import { centeredContent } from "../responsive";
 import { confirmAsync } from "../confirm";
 import { shareInvite } from "../inviteLink";
+import { announce } from "../a11y";
 import { colors } from "../theme";
 
 export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
@@ -44,6 +45,7 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
     shareInvite(code, {
       onCopied: () => {
         setLinkCopied(true);
+        announce("Invite copied");
         setTimeout(() => setLinkCopied(false), 3000);
       },
     });
@@ -85,7 +87,7 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
       </View>
       <ScrollView contentContainerStyle={styles.container}>
         <Animated.View style={{ opacity: fadeIn, alignItems: "center", width: "100%" }}>
-          <Text style={styles.title}>Room {code}</Text>
+          <Text role="heading" aria-level={1} style={styles.title}>Room {code}</Text>
           {hasRoomForMore ? (
             <View style={styles.inviteBlock}>
               <InviteButton onPress={handleShare} copied={linkCopied} />
@@ -104,13 +106,13 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
           </View>
 
           {!canStart && <Text style={styles.hint}>Need at least 2 players to start.</Text>}
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {error ? <Text role="alert" style={styles.error}>{error}</Text> : null}
 
           <GradientButton onPress={handleStart} disabled={!canStart || busy} style={styles.startButton}>
             {busy ? "Dealing…" : "Start Round"}
           </GradientButton>
 
-          <TouchableOpacity onPress={handleLeave} disabled={busy} activeOpacity={0.7} style={styles.leaveButton} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+          <TouchableOpacity role="button" onPress={handleLeave} disabled={busy} activeOpacity={0.7} style={styles.leaveButton} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
             <Text style={styles.leaveText}>Leave room</Text>
           </TouchableOpacity>
 

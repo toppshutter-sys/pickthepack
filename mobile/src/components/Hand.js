@@ -29,7 +29,7 @@ import { useScale } from "../responsive";
  * join, so a fixed overlap either wastes space or (worse) overflows into
  * the next seat.
  */
-export default function Hand({ cards, size = "normal", onCardPress, disabled, fan, dealFrom, maxWidth }) {
+export default function Hand({ cards, size = "normal", onCardPress, disabled, fan, dealFrom, maxWidth, groupLabel, cardLabel }) {
   const scale = useScale();
   const cardWidth = Math.round((size === "small" ? 44 : 64) * scale);
   const looseOverlap = size === "small" ? -26 * scale : -30 * scale;
@@ -51,7 +51,9 @@ export default function Hand({ cards, size = "normal", onCardPress, disabled, fa
   const degreesPerStep = size === "small" ? Math.min(6, 18 / Math.max(n, 1)) : Math.min(5, 26 / Math.max(n, 1));
   const liftPerStep = size === "small" ? 1.4 : 3;
   return (
-    <View style={styles.row}>
+    // groupLabel: read the whole hand as one item (an opponent's face-down
+    // cards) instead of stopping on every card.
+    <View style={styles.row} {...(groupLabel ? { accessible: true, role: "img", "aria-label": groupLabel } : null)}>
       {cards.map((card, i) => {
         const offsetFromCenter = i - mid;
         const arcStyle = fan && n > 1
@@ -64,6 +66,8 @@ export default function Hand({ cards, size = "normal", onCardPress, disabled, fa
             key={card ? card.id : `hidden-${i}`}
             card={card}
             size={size}
+            decorative={!!groupLabel}
+            label={cardLabel && card ? cardLabel(card) : undefined}
             index={i}
             onPress={onCardPress ? () => onCardPress(card) : undefined}
             tappable={!!onCardPress && !disabled}

@@ -31,7 +31,7 @@ export default function RoundHistoryPanel({ history }) {
 
   return (
     <GlassPanel style={styles.panel}>
-      <TouchableOpacity onPress={() => setExpanded((e) => !e)} activeOpacity={0.7} style={styles.header}>
+      <TouchableOpacity role="button" aria-expanded={expanded} aria-label={`Round history, ${history.length}`} onPress={() => setExpanded((e) => !e)} activeOpacity={0.7} style={styles.header}>
         <Text style={styles.headerText}>📜 Round History ({history.length})</Text>
         <Text style={styles.chevron}>{expanded ? "▲" : "▼"}</Text>
       </TouchableOpacity>

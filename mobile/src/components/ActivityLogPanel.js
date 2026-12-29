@@ -20,7 +20,7 @@ export default function ActivityLogPanel({ log }) {
 
   return (
     <GlassPanel style={styles.panel}>
-      <TouchableOpacity onPress={() => setExpanded((e) => !e)} activeOpacity={0.7} style={styles.header}>
+      <TouchableOpacity role="button" aria-expanded={expanded} aria-label={`Activity, ${log.length}`} onPress={() => setExpanded((e) => !e)} activeOpacity={0.7} style={styles.header}>
         <Text style={styles.headerText}>📝 Activity ({log.length})</Text>
         <Text style={styles.chevron}>{expanded ? "▲" : "▼"}</Text>
       </TouchableOpacity>

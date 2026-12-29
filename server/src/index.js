@@ -238,6 +238,22 @@ function notifyTurnIfChanged(room) {
   });
 }
 
+/**
+ * Records the room this socket just sat down in, giving up any seat it
+ * still held elsewhere (one connection, one seat — see vacateSeat).
+ * `previous` is looked up BEFORE the new seat is taken, and only acted on
+ * after, so a failed join never costs anyone the seat they have.
+ */
+function takeSeat(socket, room, previous) {
+  if (previous && previous !== room) {
+    socket.leave(previous.code);
+    const left = rooms.vacateSeat(previous.code, socket.id);
+    if (left) rooms.broadcastState(left, io);
+  }
+  socket.join(room.code);
+  socket.data.roomCode = room.code;
+}
+
 io.on("connection", (socket) => {
   socket.on(
     "create-room",
@@ -253,9 +269,9 @@ io.on("connection", (socket) => {
         throw new Error("The server is full right now — try again shortly");
       }
 
+      const previous = rooms.findRoomBySocket(socket.id, socket.data.roomCode);
       const room = rooms.createRoom({ hostSocketId: socket.id, hostName: name, packAmount });
-      socket.join(room.code);
-      socket.data.roomCode = room.code;
+      takeSeat(socket, room, previous);
       ack({ ok: true, code: room.code, seatToken: rooms.seatTokenFor(room, socket.id) });
       rooms.broadcastState(room, io);
     }, "create-room")
@@ -269,9 +285,9 @@ io.on("connection", (socket) => {
         sec.logSecurity("join-limit", { ip: socket.data.ip });
         throw new Error("Too many attempts — wait a few minutes and try again");
       }
+      const previous = rooms.findRoomBySocket(socket.id, socket.data.roomCode);
       const room = rooms.joinRoom({ code: sec.cleanCode(code), socketId: socket.id, playerName: name });
-      socket.join(room.code);
-      socket.data.roomCode = room.code;
+      takeSeat(socket, room, previous);
       ack({ ok: true, code: room.code, seatToken: rooms.seatTokenFor(room, socket.id) });
       rooms.broadcastState(room, io);
     }, "join-room")
@@ -288,6 +304,7 @@ io.on("connection", (socket) => {
         throw new Error("Too many attempts — wait a few minutes and try again");
       }
       const cleanCode = sec.cleanCode(code);
+      const previous = rooms.findRoomBySocket(socket.id, socket.data.roomCode);
       let room;
       try {
         room = rooms.rejoinRoom({
@@ -300,8 +317,7 @@ io.on("connection", (socket) => {
         if (/No matching seat/.test(err.message)) sec.logSecurity("rejoin-rejected", { ip: socket.data.ip, code: cleanCode });
         throw err;
       }
-      socket.join(room.code);
-      socket.data.roomCode = room.code;
+      takeSeat(socket, room, previous);
       ack({ ok: true });
       rooms.broadcastState(room, io);
     }, "rejoin-room")

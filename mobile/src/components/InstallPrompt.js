@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, Platform, Animated, Easing } 
 import * as Clipboard from "expo-clipboard";
 import GlassPanel from "./GlassPanel";
 import GradientButton from "./GradientButton";
+import { useReducedMotion } from "../useReducedMotion";
 import { colors } from "../theme";
 
 // The pointer arrow must escape every transformed ancestor (fade-ins,
@@ -89,7 +90,7 @@ const TITLES = {
 /** iOS "Share" glyph (a box with an arrow out of the top), drawn with plain views so it renders on every platform. */
 function ShareGlyph() {
   return (
-    <View style={glyph.wrap} accessibilityLabel="Share icon">
+    <View style={glyph.wrap} accessible role="img" aria-label="Share icon">
       <View style={glyph.arrowHead} />
       <View style={glyph.arrowStem} />
       <View style={glyph.box} />
@@ -113,6 +114,7 @@ function Step({ n, children }) {
  */
 function PointerArrow({ where, onDone }) {
   const bounce = useRef(new Animated.Value(0)).current;
+  const reducedMotion = useReducedMotion();
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
@@ -120,13 +122,13 @@ function PointerArrow({ where, onDone }) {
         Animated.timing(bounce, { toValue: 0, duration: 420, easing: Easing.in(Easing.quad), useNativeDriver: true }),
       ])
     );
-    loop.start();
+    if (!reducedMotion) loop.start();
     const t = setTimeout(onDone, 9000);
     return () => {
       loop.stop();
       clearTimeout(t);
     };
-  }, [bounce, onDone]);
+  }, [bounce, onDone, reducedMotion]);
   const up = where === "top-right";
   const shift = bounce.interpolate({ inputRange: [0, 1], outputRange: [0, up ? -10 : 10] });
   return (
@@ -306,7 +308,7 @@ export default function InstallPrompt({ context = "home" }) {
     <GlassPanel style={styles.panel} borderColor={colors.aquaDim}>
       <Text style={styles.title}>📲 {mode === "in-app" ? "Open in your browser to install" : TITLES[context] || TITLES.home}</Text>
       {content}
-      <TouchableOpacity onPress={dismiss} activeOpacity={0.7} style={styles.dismiss} hitSlop={{ top: 10, bottom: 10, left: 16, right: 16 }}>
+      <TouchableOpacity role="button" aria-label="Not now, hide the install tip" onPress={dismiss} activeOpacity={0.7} style={styles.dismiss} hitSlop={{ top: 10, bottom: 10, left: 16, right: 16 }}>
         <Text style={styles.dismissText}>Not now</Text>
       </TouchableOpacity>
     </GlassPanel>

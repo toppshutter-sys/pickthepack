@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { View, Text, StyleSheet, Animated, Easing } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { colors, gradients } from "../theme";
+import { useReducedMotion } from "../useReducedMotion";
 
 /**
  * The app's hero mark — shaped like one of its own cards (same teal
@@ -19,7 +20,13 @@ export default function Logo({ size = 96 }) {
   const glow = useRef(new Animated.Value(0)).current;
   const shimmer = useRef(new Animated.Value(0)).current;
 
+  const reducedMotion = useReducedMotion();
   useEffect(() => {
+    if (reducedMotion) {
+      glow.setValue(0);
+      shimmer.setValue(0);
+      return undefined;
+    }
     const glowLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(glow, { toValue: 1, duration: 1700, easing: Easing.inOut(Easing.sin), useNativeDriver: false }),
@@ -39,14 +46,16 @@ export default function Logo({ size = 96 }) {
       glowLoop.stop();
       shimmerLoop.stop();
     };
-  }, []);
+  }, [reducedMotion]);
 
   const glowOpacity = glow.interpolate({ inputRange: [0, 1], outputRange: [0.4, 0.8] });
   const glowRadius = glow.interpolate({ inputRange: [0, 1], outputRange: [16, 28] });
   const shimmerTranslate = shimmer.interpolate({ inputRange: [0, 1], outputRange: [-width * 1.1, width * 1.6] });
 
   return (
+    // Decorative: the game's name is always written next to it.
     <Animated.View
+      aria-hidden
       style={{
         shadowColor: colors.sunCoral,
         shadowOpacity: glowOpacity,

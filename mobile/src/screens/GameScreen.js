@@ -19,6 +19,8 @@ import { confirmAsync, notify } from "../confirm";
 import { showToast } from "../toast";
 import { shareInvite } from "../inviteLink";
 import { colors, gradients, radius } from "../theme";
+import { announce, cardName, describeTable } from "../a11y";
+import { useReducedMotion } from "../useReducedMotion";
 
 // Pads out small pill/text touch targets (Leave room, Sound/Notify
 // toggles) to the ~44x44pt minimum recommended for touch, without
@@ -158,6 +160,14 @@ function NetPill({ player, size = "small", delta, startingBalance }) {
   );
 }
 
+/** One line for an opponent's hand: a count, or the cards once they're shown. */
+function describeHand(name, cards) {
+  if (cards.length === 0) return `${name} has no cards`;
+  const shown = cards.filter(Boolean);
+  if (shown.length === 0) return `${name} has ${cards.length} face-down ${cards.length === 1 ? "card" : "cards"}`;
+  return `${name}'s cards: ${shown.map(cardName).join(", ")}`;
+}
+
 /**
  * A plain "🔊 Sound" text link read the same regardless of state — the
  * emoji swap alone was too subtle to register as an actual on/off control
@@ -168,7 +178,7 @@ function NetPill({ player, size = "small", delta, startingBalance }) {
  */
 function SoundToggle({ enabled, onToggle }) {
   return (
-    <TouchableOpacity onPress={onToggle} activeOpacity={0.7} hitSlop={TOUCH_PAD}>
+    <TouchableOpacity role="button" aria-label={enabled ? "Sound On" : "Sound Off"} onPress={onToggle} activeOpacity={0.7} hitSlop={TOUCH_PAD}>
       <GlassPanel
         style={styles.soundToggle}
         radius={999}
@@ -192,7 +202,7 @@ function SoundToggle({ enabled, onToggle }) {
 function PushToggle({ enabled, busy, onToggle }) {
   if (!isPushSupported()) return null;
   return (
-    <TouchableOpacity onPress={onToggle} activeOpacity={0.7} disabled={busy} hitSlop={TOUCH_PAD}>
+    <TouchableOpacity role="button" aria-label={`Notify ${enabled ? "On" : "Off"}: alerts when it's your turn`} onPress={onToggle} activeOpacity={0.7} disabled={busy} hitSlop={TOUCH_PAD}>
       <GlassPanel
         style={styles.soundToggle}
         radius={999}
@@ -204,6 +214,23 @@ function PushToggle({ enabled, busy, onToggle }) {
       </GlassPanel>
     </TouchableOpacity>
   );
+}
+
+/**
+ * Reads the table out to screen reader users as it changes — a knock, a new
+ * card to match, whose turn it is, who won. Only what's new is read, in one
+ * message, so a busy table doesn't repeat itself.
+ */
+function useTableAnnouncements(roomState) {
+  const last = useRef({});
+  const next = describeTable(roomState);
+  const key = JSON.stringify(next);
+  useEffect(() => {
+    const fresh = ["result", "knock", "target", "turn"].filter((k) => next[k] && next[k] !== last.current[k]).map((k) => next[k]);
+    last.current = next;
+    if (fresh.length) announce(fresh.join(" "));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
 }
 
 export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
@@ -224,6 +251,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
 
   const { round, players, you, potAmount, packAmount } = roomState;
   const scale = useScale();
+  useTableAnnouncements(roomState);
 
   // Per-round win/loss for one player, computed fresh from whatever just
   // resolved the round — the latest history entry for an instant or
@@ -493,6 +521,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
 
   function tapTargetCard() {
     if (!round || round.phase !== "matching" || roomState.status === "round-over" || !round.faceUpCard) return;
+    if (!selectingMatch) announce("Now choose the matching card from your hand.");
     setSelectingMatch((prev) => !prev);
   }
 
@@ -553,6 +582,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
     shareInvite(code, {
       onCopied: () => {
         setLinkCopied(true);
+        announce("Invite copied");
         setTimeout(() => setLinkCopied(false), 3000);
       },
     });
@@ -581,7 +611,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
         </View>
 
         <View style={[styles.topLinksRow, styles.leaveTopButton]}>
-          <TouchableOpacity onPress={handleLeave} disabled={busy} activeOpacity={0.7} hitSlop={TOUCH_PAD}>
+          <TouchableOpacity role="button" onPress={handleLeave} disabled={busy} activeOpacity={0.7} hitSlop={TOUCH_PAD}>
             <Text style={styles.leaveText}>Leave room</Text>
           </TouchableOpacity>
           <SoundToggle enabled={soundEnabled} onToggle={() => setSoundEnabled(!soundEnabled)} />
@@ -615,7 +645,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
                   {round.recastReady[i] ? "✓ recast" : p.connected ? "waiting…" : "disconnected"}
                 </Text>
                 {!round.recastReady[i] && p.connected && i !== you && round.skipAvailableAt != null && now >= round.skipAvailableAt && (
-                  <TouchableOpacity onPress={() => skipStuckPlayer(i)} disabled={busy} activeOpacity={0.7} hitSlop={TOUCH_PAD}>
+                  <TouchableOpacity role="button" aria-label={`Skip ${p.name}`} onPress={() => skipStuckPlayer(i)} disabled={busy} activeOpacity={0.7} hitSlop={TOUCH_PAD}>
                     <Text style={styles.skipLinkText}>⏭ skip</Text>
                   </TouchableOpacity>
                 )}
@@ -729,7 +759,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
           part of the "what next" decision. */}
       <View style={styles.topLinksRow}>
         {!(isInstantWin || isRoundOver) && (
-          <TouchableOpacity onPress={handleLeave} disabled={busy} activeOpacity={0.7} hitSlop={TOUCH_PAD}>
+          <TouchableOpacity role="button" onPress={handleLeave} disabled={busy} activeOpacity={0.7} hitSlop={TOUCH_PAD}>
             <Text style={styles.leaveText}>Leave room</Text>
           </TouchableOpacity>
         )}
@@ -790,7 +820,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
               {winnerSet.has(i) ? " 🏆" : ""}
             </Text>
             <NetPill player={p} size="tiny" delta={roundDeltaFor(i)} startingBalance={roomState.startingBalance} />
-            <Hand cards={displayHandFor(i)} size="small" fan dealFrom="below" maxWidth={seatWidth} />
+            <Hand cards={displayHandFor(i)} size="small" fan dealFrom="below" maxWidth={seatWidth} groupLabel={describeHand(p.name, displayHandFor(i))} />
           </View>
         ))}
       </View>
@@ -806,7 +836,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
         <View style={styles.tableRow}>
           <View style={styles.pileBlock}>
             <Text style={styles.pileLabel}>Deck</Text>
-            <Card card={null} onPress={tapDeck} tappable={isMyFlipTurn && !flipOnCooldown} disabled={!isMyFlipTurn || busy || flipOnCooldown} />
+            <Card card={null} label={`Flip the deck, ${round.deckCount} cards left`} onPress={tapDeck} tappable={isMyFlipTurn && !flipOnCooldown} disabled={!isMyFlipTurn || busy || flipOnCooldown} />
             <Text style={styles.pileCount}>{round.deckCount} left</Text>
             {isMyFlipTurn ? (
               <Text style={styles.tapHint}>
@@ -835,6 +865,13 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
               {round.faceUpCard ? (
                 <Card
                   card={round.faceUpCard}
+                  label={
+                    isInstantWin || isRoundOver
+                      ? cardName(round.faceUpCard)
+                      : selectingMatch
+                      ? `Cancel matching the ${cardName(round.faceUpCard)}`
+                      : `Match the ${cardName(round.faceUpCard)}`
+                  }
                   onPress={tapTargetCard}
                   tappable={!isInstantWin && !isRoundOver && !knockBlockedByCooldown}
                   selected={selectingMatch}
@@ -894,6 +931,9 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
         ) : null}
         <Hand
           cards={displayHandFor(you)}
+          cardLabel={(c) =>
+            isMyPendingPlacement ? `Place the ${cardName(c)} as the new target` : selectingMatch ? `Play the ${cardName(c)}` : cardName(c)
+          }
           onCardPress={isMyPendingPlacement ? placeCard : selectingMatch ? tapCard : undefined}
           disabled={busy}
           dealFrom="above"
@@ -945,7 +985,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
                         : "disconnected"}
                     </Text>
                     {isWinnerRow && i !== you && round.skipAvailableAt != null && now >= round.skipAvailableAt && (
-                      <TouchableOpacity onPress={() => skipStuckPlayer(i)} disabled={busy} activeOpacity={0.7} hitSlop={TOUCH_PAD}>
+                      <TouchableOpacity role="button" aria-label={`Deal the next hand for ${p.name}`} onPress={() => skipStuckPlayer(i)} disabled={busy} activeOpacity={0.7} hitSlop={TOUCH_PAD}>
                         <Text style={styles.skipLinkText}>⏭ deal for them</Text>
                       </TouchableOpacity>
                     )}
@@ -978,9 +1018,10 @@ function TurnBanner({ turnKey, isMe, playerName, kind, canSkip, busy, onSkip }) 
   // "something here wants your attention" language Card already uses for
   // a tappable card, applied to the banner that's telling you WHY.
   const glow = useRef(new Animated.Value(0)).current;
+  const reducedMotion = useReducedMotion();
   useEffect(() => {
-    if (!isMe) {
-      glow.setValue(0);
+    if (!isMe || reducedMotion) {
+      glow.setValue(isMe ? 1 : 0);
       return undefined;
     }
     const loop = Animated.loop(
@@ -991,7 +1032,7 @@ function TurnBanner({ turnKey, isMe, playerName, kind, canSkip, busy, onSkip }) 
     );
     loop.start();
     return () => loop.stop();
-  }, [isMe]);
+  }, [isMe, reducedMotion]);
 
   const title = isMe
     ? kind === "place" ? "🃏 Your turn — place a new target card" : "🎯 It's your turn!"
@@ -1017,7 +1058,7 @@ function TurnBanner({ turnKey, isMe, playerName, kind, canSkip, busy, onSkip }) 
         <Text style={[styles.turnBannerTitle, isMe && styles.turnBannerTitleMe]}>{title}</Text>
         {sub ? <Text style={styles.turnBannerSub}>{sub}</Text> : null}
         {canSkip && (
-          <TouchableOpacity onPress={onSkip} disabled={busy} activeOpacity={0.7} hitSlop={TOUCH_PAD} style={styles.skipLink}>
+          <TouchableOpacity role="button" onPress={onSkip} disabled={busy} activeOpacity={0.7} hitSlop={TOUCH_PAD} style={styles.skipLink}>
             <Text style={styles.skipLinkText}>{busy ? "…" : `⏭ ${playerName} is taking a while — skip for them`}</Text>
           </TouchableOpacity>
         )}

@@ -213,6 +213,27 @@ class RoomManager {
     return room;
   }
 
+  /**
+   * Gives up the seat a connection holds in one room because it just sat
+   * down in another. One connection holds one seat: otherwise the rooms it
+   * hopped away from would keep a "connected" player who's never coming
+   * back, so sweepAbandoned could never delete them and they'd fill the
+   * server up. Between hands that's an ordinary leave; mid-hand the seat
+   * has to stay (see leaveRoom), so it's marked disconnected and detached
+   * from the socket — the seat token still reclaims it. Returns the room,
+   * or null if it's now gone.
+   */
+  vacateSeat(code, socketId) {
+    const room = this.rooms.get(code);
+    const player = room && room.players.find((p) => p.id === socketId);
+    if (!player) return null;
+    if (room.status !== "round-active" && room.status !== "awaiting-recast") return this.leaveRoom(code, socketId);
+    this.markDisconnected(socketId, code);
+    // Still unique: the skip helpers act through a stuck player's id.
+    player.id = `vacated:${crypto.randomUUID()}`;
+    return room;
+  }
+
   /** A player's current chips — starts at STARTING_BALANCE, not 0. */
   _netFor(player) {
     return STARTING_BALANCE + player.totalWon - player.totalContributed + player.chipsRefilled;

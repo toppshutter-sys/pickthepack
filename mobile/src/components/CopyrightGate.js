@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState } from "react";
-import { View, Text, StyleSheet, Animated, TouchableOpacity } from "react-native";
+import { View, Text, StyleSheet, Animated, TouchableOpacity, Platform } from "react-native";
 import GlassPanel from "./GlassPanel";
 import GradientButton from "./GradientButton";
 import Logo from "./Logo";
@@ -32,7 +32,7 @@ export default function CopyrightGate({ onEnter }) {
     <View style={styles.container}>
       <Animated.View style={{ opacity: fadeIn, alignItems: "center", width: "100%" }}>
         <Logo size={92} />
-        <Text style={styles.title}>Pick the Pack</Text>
+        <Text role="heading" aria-level={1} style={styles.title}>Pick the Pack</Text>
 
         <GlassPanel style={styles.panel}>
           <Text style={styles.noticeTitle}>© {year} Rosario Stanley / Visionnaire Ent</Text>
@@ -42,7 +42,24 @@ export default function CopyrightGate({ onEnter }) {
           </Text>
         </GlassPanel>
 
+        {/* react-native-web only presses a checkbox with Enter; screen reader
+            and keyboard users expect Space, so that's handled here. */}
+        <View
+          style={styles.checkboxWrap}
+          {...(Platform.OS === "web"
+            ? {
+                onKeyDown: (e) => {
+                  if (e.key !== " ") return;
+                  e.preventDefault();
+                  setAgeConfirmed((v) => !v);
+                },
+              }
+            : null)}
+        >
         <TouchableOpacity
+          role="checkbox"
+          aria-checked={ageConfirmed}
+          aria-label="I confirm I am 18 years of age or older and agree to the Terms of Service"
           style={styles.checkboxRow}
           onPress={() => setAgeConfirmed((v) => !v)}
           activeOpacity={0.7}
@@ -52,11 +69,19 @@ export default function CopyrightGate({ onEnter }) {
             {ageConfirmed ? <Text style={styles.checkmark}>✓</Text> : null}
           </View>
           <Text style={styles.checkboxLabel}>
-            I confirm I am 18 years of age or older and agree to the{" "}
-            <Text style={styles.termsLink} onPress={() => setShowTerms(true)}>
-              Terms of Service
-            </Text>
+            I confirm I am 18 years of age or older and agree to the Terms of Service
           </Text>
+        </TouchableOpacity>
+        </View>
+        {/* Its own button: a link inside a checkbox can't be reached by a screen reader. */}
+        <TouchableOpacity
+          role="button"
+          onPress={() => setShowTerms(true)}
+          activeOpacity={0.7}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          style={styles.termsButton}
+        >
+          <Text style={styles.termsLink}>Read the Terms of Service</Text>
         </TouchableOpacity>
 
         <View style={styles.enterButtonWrap}>
@@ -86,7 +111,9 @@ const styles = StyleSheet.create({
   panel: { width: "100%", padding: 18, marginBottom: 22 },
   noticeTitle: { color: colors.sunGold, fontSize: 15, fontWeight: "800", marginBottom: 8, textAlign: "center" },
   noticeBody: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: "center" },
-  checkboxRow: { flexDirection: "row", alignItems: "center", width: "100%", paddingHorizontal: 40, marginBottom: 22 },
+  checkboxRow: { flexDirection: "row", alignItems: "center", width: "100%", paddingHorizontal: 40 },
+  checkboxWrap: { width: "100%" },
+  termsButton: { marginTop: 14, marginBottom: 22 },
   checkbox: {
     width: 22,
     height: 22,
@@ -100,6 +127,6 @@ const styles = StyleSheet.create({
   checkboxChecked: { backgroundColor: colors.sunAmber, borderColor: colors.sunGold },
   checkmark: { color: "#2a1a0a", fontSize: 14, fontWeight: "900" },
   checkboxLabel: { color: colors.textSecondary, fontSize: 13, flex: 1 },
-  termsLink: { color: colors.sunGold, fontWeight: "700", textDecorationLine: "underline" },
+  termsLink: { color: colors.sunGold, fontSize: 13, fontWeight: "700", textDecorationLine: "underline" },
   enterButtonWrap: { width: "100%", paddingHorizontal: 40 },
 });
