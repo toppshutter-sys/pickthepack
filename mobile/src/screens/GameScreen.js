@@ -11,6 +11,7 @@ import RoundHistoryPanel from "../components/RoundHistoryPanel";
 import ActivityLogPanel from "../components/ActivityLogPanel";
 import SquareUpCard from "../components/SquareUpCard";
 import { loadPaymentHandle, savePaymentHandle } from "../paymentHandle";
+import { PENNY_PINCH_ENABLED } from "../features";
 import InstallPrompt from "../components/InstallPrompt";
 import { emitWithAck } from "../socket";
 import { useSoundEnabled } from "../useSoundEnabled";
@@ -237,7 +238,7 @@ export default function GameScreen({ socket, roomState, code, onLeaveRoom }) {
   // owing this player — without them having to retype it every night.
   const handleSyncedRef = useRef(false);
   useEffect(() => {
-    if (handleSyncedRef.current) return;
+    if (!PENNY_PINCH_ENABLED || handleSyncedRef.current) return;
     handleSyncedRef.current = true;
     loadPaymentHandle().then((saved) => {
       const current = players[you] && players[you].paymentHandle;

@@ -2,6 +2,7 @@ import React from "react";
 import { Modal, View, Text, ScrollView, TouchableOpacity, StyleSheet } from "react-native";
 import GlassPanel from "./GlassPanel";
 import GradientButton from "./GradientButton";
+import { PENNY_PINCH_ENABLED } from "../features";
 import { colors } from "../theme";
 
 // Bump this whenever the terms below change in substance.
@@ -75,11 +76,12 @@ export default function TermsModal({ visible, onClose }) {
                 keeps your display name, room code and game state in memory while the room is
                 active; this isn't saved after the server restarts. If you turn on turn
                 notifications, your browser's push address is stored with your seat so we can
-                alert you (when it's your turn, and with your share and the winner's payment
-                handle after a hand), and is dropped when you turn notifications off or the room ends. If
-                you add a payment username or email (optional), it's shown to the other
-                players at your table and kept in memory with your seat until the room ends. Your
-                device may store small preferences (like sound on/off, the name you last played under and your payment handle)
+                alert you (when it's your turn, and {PENNY_PINCH_ENABLED ? "with your share and the winner's payment handle" : "to tell you who took the pot"} after a hand), and is dropped when you turn notifications off or the room ends.{" "}
+                {PENNY_PINCH_ENABLED
+                  ? "If you add a payment username or email (optional), it's shown to the other players at your table and kept in memory with your seat until the room ends. "
+                  : ""}
+                Your
+                device may store small preferences (like sound on/off and the name you last played under{PENNY_PINCH_ENABLED ? ", and your payment handle" : ""})
                 locally. We don't use analytics, ad trackers or session recording.
               </Section>
               <Section title="8. Intellectual property">

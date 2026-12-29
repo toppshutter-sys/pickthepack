@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet } from "react-nativ
 import * as Clipboard from "expo-clipboard";
 import Card from "./Card";
 import { colors } from "../theme";
+import { PENNY_PINCH_ENABLED } from "../features";
 
 const TOUCH_PAD = { top: 10, bottom: 10, left: 10, right: 10 };
 
@@ -150,7 +151,7 @@ export default function SquareUpCard({ players, you, settlement, busy, onMark, o
         {showPayments && (
           <>
             {/* Where to pay: each winner's Penny Pinch (several on a split pot). */}
-            {otherPayees.map((w) => {
+            {PENNY_PINCH_ENABLED && otherPayees.map((w) => {
               const handle = handleFor(w);
               return (
                 <TouchableOpacity
@@ -173,7 +174,7 @@ export default function SquareUpCard({ players, you, settlement, busy, onMark, o
             })}
 
             {/* Winner: their own handle, editable right here if it's missing. */}
-            {owedToMe.length > 0 &&
+            {PENNY_PINCH_ENABLED && owedToMe.length > 0 &&
               (editing || !myHandle ? (
                 <View style={styles.editRow}>
                   <TextInput
@@ -270,7 +271,7 @@ export default function SquareUpCard({ players, you, settlement, busy, onMark, o
           ]
             .filter(Boolean)
             .join(" · ")}
-          {showPayments ? "\nPay in Penny Pinch; this app doesn't handle money" : ""}
+          {showPayments ? (PENNY_PINCH_ENABLED ? "\nPay in Penny Pinch; this app doesn't handle money" : "\nThis app doesn't handle money") : ""}
         </Text>
       </View>
     </View>

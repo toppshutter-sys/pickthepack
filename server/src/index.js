@@ -9,6 +9,7 @@ const { Server } = require("socket.io");
 const { RoomManager } = require("./rooms");
 const { VAPID_PUBLIC_KEY, PUSH_ENABLED, sendPush } = require("./push");
 const sec = require("./security");
+const { PENNY_PINCH_ENABLED } = require("./features");
 
 const PORT = process.env.PORT || 4000;
 
@@ -238,6 +239,11 @@ function notifyTurnIfChanged(room) {
   });
 }
 
+/** A player's Penny Pinch handle, or always "" while the feature is off (so older cached clients can't show one either). */
+function cleanHandle(raw) {
+  return PENNY_PINCH_ENABLED ? sec.cleanPaymentHandle(raw) : "";
+}
+
 /**
  * Push-notifies one losing player who took the pot and the winner's Penny
  * Pinch handle (no amounts, no "owe"/"pay" wording). Only reaches players who
@@ -248,7 +254,9 @@ function sendSettlementNotice(room, { playerIdx, debts }) {
   const player = room.players[playerIdx];
   if (!player || !player.pushSubscription) return;
   const lines = debts.map((d) =>
-    d.handle
+    !PENNY_PINCH_ENABLED
+      ? `${d.to} took the pot.`
+      : d.handle
       ? `${d.to} took the pot. Square up on Penny Pinch: ${d.handle}`
       : `${d.to} took the pot (no Penny Pinch added yet)`
   );
@@ -279,7 +287,7 @@ io.on("connection", (socket) => {
       // hasn't added one yet (see SettleUpPanel's "hasn't added their
       // Penny Pinch yet" fallback). cleanPaymentHandle itself still throws
       // for a genuinely invalid (not just empty) value.
-      const handle = sec.cleanPaymentHandle(paymentHandle);
+      const handle = cleanHandle(paymentHandle);
       if (!createLimiter.hit(socket.data.ip)) {
         sec.logSecurity("create-room-limit", { ip: socket.data.ip });
         throw new Error("You've opened a lot of rooms recently — try again in a few minutes");
@@ -302,7 +310,7 @@ io.on("connection", (socket) => {
     safeHandler(socket, ({ code, playerName, paymentHandle }, ack) => {
       const name = sec.cleanName(playerName);
       // Optional — see the identical note in create-room above.
-      const handle = sec.cleanPaymentHandle(paymentHandle);
+      const handle = cleanHandle(paymentHandle);
       if (!joinLimiter.hit(socket.data.ip)) {
         sec.logSecurity("join-limit", { ip: socket.data.ip });
         throw new Error("Too many attempts — wait a few minutes and try again");
@@ -504,7 +512,7 @@ io.on("connection", (socket) => {
   socket.on(
     "set-payment-handle",
     safeHandler(socket, ({ code, handle }, ack) => {
-      const cleaned = sec.cleanPaymentHandle(handle);
+      const cleaned = cleanHandle(handle);
       const room = rooms.setPaymentHandle(sec.cleanCode(code), socket.id, cleaned);
       ack({ ok: true });
       rooms.broadcastState(room, io);

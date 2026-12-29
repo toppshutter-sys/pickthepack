@@ -14,6 +14,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getSocket, emitWithAck } from "../socket";
 import { notify } from "../confirm";
 import { loadPaymentHandle, savePaymentHandle } from "../paymentHandle";
+import { PENNY_PINCH_ENABLED } from "../features";
 import GradientButton from "../components/GradientButton";
 import Logo from "../components/Logo";
 import InstallPrompt from "../components/InstallPrompt";
@@ -52,7 +53,7 @@ export default function HomeScreen({ onEnterRoom }) {
         // ignore corrupt cache
       }
     });
-    loadPaymentHandle().then((saved) => {
+    if (PENNY_PINCH_ENABLED) loadPaymentHandle().then((saved) => {
       if (saved) setPaymentHandle(saved);
     });
   }, []);
@@ -90,7 +91,7 @@ export default function HomeScreen({ onEnterRoom }) {
       const initialRoomState = new Promise((resolve) => socket.once("room-state", resolve));
       const res = await emitWithAck(socket, "create-room", { playerName, packAmount, paymentHandle });
       persist({ serverUrl, playerName });
-      savePaymentHandle(paymentHandle);
+      if (PENNY_PINCH_ENABLED) savePaymentHandle(paymentHandle);
       onEnterRoom({ socket, code: res.code, playerName, seatToken: res.seatToken, serverUrl, initialRoomState: await initialRoomState });
     } catch (e) {
       setError(e.message || "Could not create room. Check the server address.");
@@ -110,7 +111,7 @@ export default function HomeScreen({ onEnterRoom }) {
       const initialRoomState = new Promise((resolve) => socket.once("room-state", resolve));
       const res = await emitWithAck(socket, "join-room", { code: joinCode.trim(), playerName, paymentHandle });
       persist({ serverUrl, playerName });
-      savePaymentHandle(paymentHandle);
+      if (PENNY_PINCH_ENABLED) savePaymentHandle(paymentHandle);
       onEnterRoom({ socket, code: res.code, playerName, seatToken: res.seatToken, serverUrl, initialRoomState: await initialRoomState });
     } catch (e) {
       const message = e.message || "Could not join room. Check the code and server address.";
@@ -190,6 +191,8 @@ export default function HomeScreen({ onEnterRoom }) {
           placeholderTextColor="#9c8f78"
         />
 
+        {PENNY_PINCH_ENABLED && (
+          <>
         <Text style={styles.label}>Your Penny Pinch (optional)</Text>
         <TextInput
           style={styles.input}
@@ -205,6 +208,8 @@ export default function HomeScreen({ onEnterRoom }) {
         />
         {!paymentHandle.trim() && (
           <Text style={styles.hint}>Add it so the rest of the table knows how to square up with you — you can also add it later.</Text>
+        )}
+          </>
         )}
 
         <Text style={styles.label}>Pack</Text>

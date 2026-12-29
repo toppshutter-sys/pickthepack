@@ -11,6 +11,7 @@ import RulesModal from "../components/RulesModal";
 import TermsModal from "../components/TermsModal";
 import OverflowMenu from "../components/OverflowMenu";
 import { savePaymentHandle } from "../paymentHandle";
+import { PENNY_PINCH_ENABLED } from "../features";
 import { centeredContent } from "../responsive";
 import { confirmAsync } from "../confirm";
 import { showToast } from "../toast";
@@ -97,7 +98,9 @@ export default function LobbyScreen({ socket, roomState, code, onLeaveRoom }) {
       <View style={styles.overflowWrap}>
         <OverflowMenu
           items={[
-            { label: "✏️ Edit Penny Pinch handle", onPress: () => { setHandleDraft((me && me.paymentHandle) || ""); setEditingHandle(true); } },
+            ...(PENNY_PINCH_ENABLED
+              ? [{ label: "✏️ Edit Penny Pinch handle", onPress: () => { setHandleDraft((me && me.paymentHandle) || ""); setEditingHandle(true); } }]
+              : []),
             { label: "❓ How to Play", onPress: () => setShowRules(true) },
             { label: "📜 Terms of Service", onPress: () => setShowTerms(true) },
           ]}
